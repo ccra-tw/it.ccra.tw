@@ -74,6 +74,7 @@ ok(strpos($hc, '功能說明：') !== false && strpos($hc, '結案原因：') !=
 ok(strpos($hc, 'AAA、BBB') !== false, '結案：Planner 票列出');
 ok(substr_count($hc, 'class="dp-proj"') === 2, '結案：非陣列項目略過、欄位缺漏不報錯');
 ok(strpos(devprojects_render_closed(['projects' => []]), '目前沒有結案的開發案') !== false, '結案：沒有 closed 欄位顯示空狀態');
+ok(strpos(devprojects_render_closed(['closed' => ['不是記錄', 3]]), '目前沒有結案的開發案') !== false, '結案：全部無效項目也顯示空狀態');
 ok(strpos(devprojects_render_closed(null), '目前沒有結案的開發案') !== false, '結案：無資料顯示空狀態');
 ok(strpos($dev, 'devprojects_render_closed(') !== false && strpos($dev, 'overflow-wrap:anywhere') !== false, '結案：次頁有輸出且案名可斷行');
 
