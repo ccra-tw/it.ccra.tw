@@ -74,3 +74,23 @@ function devprojects_render($d, $warn) {
     }
     return $o;
 }
+
+/** 結案專區（熊哥 2026-11-30：「要有一個結案專區」「說明結案原因 歸檔位置 功能說明」）。資料：dev_projects.json 的 closed。 */
+function devprojects_render_closed($data) {
+    $closed = (is_array($data) && is_array($data['closed'] ?? null)) ? $data['closed'] : [];
+    if (!$closed) return '<p class="meta">目前沒有結案的開發案。</p>';
+    $o = '';
+    foreach ($closed as $c) {
+        if (!is_array($c)) continue;
+        $o .= '<div class="dp-proj"><div class="dp-head"><b>' . dp_h($c['name'] ?? '') . '</b>'
+            . '<span class="tag dp-done">結案 ' . dp_h($c['closed'] ?? '') . '</span>';
+        if (!empty($c['repo_url'])) $o .= dp_link($c['repo_url'], '程式庫（封存）');
+        $o .= '</div>';
+        foreach (['features' => '功能說明', 'reason' => '結案原因', 'archive' => '歸檔位置'] as $k => $label) {
+            if (!empty($c[$k])) $o .= '<p class="dp-note"><b>' . $label . '：</b>' . dp_h($c[$k]) . '</p>';
+        }
+        if (!empty($c['planner'])) $o .= '<p class="dp-note">Planner：' . dp_h(implode('、', array_map('strval', (array)$c['planner']))) . '</p>';
+        $o .= '</div>';
+    }
+    return $o;
+}
