@@ -92,5 +92,5 @@ function devprojects_render_closed($data) {
         if (!empty($c['planner'])) $o .= '<p class="dp-note">Planner：' . dp_h(implode('、', array_map('strval', (array)$c['planner']))) . '</p>';
         $o .= '</div>';
     }
-    return $o;
+    return $o !== '' ? $o : '<p class="meta">目前沒有結案的開發案。</p>';   // 大沈 11/30：全部是無效項目時也顯示空狀態
 }
