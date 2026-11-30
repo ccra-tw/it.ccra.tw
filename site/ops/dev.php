@@ -54,6 +54,22 @@ function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
     <p class="meta" style="margin:0 0 8px">項目來源：未結的 GitHub issue 與對應 Planner 票</p>
     <?= devprojects_render($dpData, $dpWarn) ?>
   </div>
+<?php $closed = is_array($dpData['closed'] ?? null) ? $dpData['closed'] : []; ?>
+  <div class="box" id="devclosed" style="margin-top:16px">
+    <div class="sec"><h2>📦 結案專區</h2><small>已結案、下架或封存的開發案：功能、結案原因、歸檔位置</small></div>
+<?php if (!$closed): ?>
+    <p class="meta">目前沒有結案的開發案。</p>
+<?php else: foreach ($closed as $c): ?>
+    <div class="dp-proj">
+      <div class="dp-head"><b><?= h($c['name'] ?? '') ?></b><span class="tag done">結案 <?= h($c['closed'] ?? '') ?></span>
+<?php if (!empty($c['repo_url'])): ?><a href="<?= h($c['repo_url']) ?>" target="_blank" rel="noopener">程式庫（封存）</a><?php endif; ?></div>
+<?php if (!empty($c['features'])): ?><p class="dp-note"><b>功能說明：</b><?= h($c['features']) ?></p><?php endif; ?>
+      <p class="dp-note"><b>結案原因：</b><?= h($c['reason'] ?? '') ?></p>
+<?php if (!empty($c['archive'])): ?><p class="dp-note"><b>歸檔位置：</b><?= h($c['archive']) ?></p><?php endif; ?>
+<?php if (!empty($c['planner'])): ?><p class="dp-note">Planner：<?= h(implode('、', (array)$c['planner'])) ?></p><?php endif; ?>
+    </div>
+<?php endforeach; endif; ?>
+  </div>
 </main>
 </body>
 </html>
