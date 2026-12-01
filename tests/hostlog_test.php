@@ -27,6 +27,11 @@ function base(array $x = []): array {
     return $x + ['host' => 'TESTHOST1', 'kind' => '設定變更', 'operator' => '測試甲', 'operator_email' => 'tester@example.org', 'created_by' => 'test',
         'ts' => null, 'ts_note' => '', 'what' => '', 'why' => '', 'change' => '', 'verify' => '', 'undo' => '', 'ticket' => ''];
 }
+// 預覽站接縫（jhKlgqyp 12/02）：只有命令列，或 php -S 且 ITCCRA_PREVIEW=1 才可用測試接縫；php-fpm 一律不行
+ok(itccra_test_sapi('cli', '') === true, '接縫：命令列可用');
+ok(itccra_test_sapi('cli-server', '1') === true, '接縫：預覽站（php -S＋ITCCRA_PREVIEW=1）可用');
+ok(itccra_test_sapi('cli-server', '') === false, '接縫：php -S 沒設 ITCCRA_PREVIEW 不可用');
+ok(itccra_test_sapi('fpm-fcgi', '1') === false, '接縫：php-fpm 即使有 ITCCRA_PREVIEW=1 也不可用');
 $d = hostlog_db();
 $d->exec('DELETE FROM entry');
 
