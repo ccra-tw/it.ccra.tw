@@ -59,6 +59,25 @@ ok(strpos($dev, 'devprojects_render(') !== false, '次頁有輸出卡片');
 ok(strpos($ops, 'devprojects_render(') === false, '首頁不再輸出開發案卡片');
 ok(strpos($ops, 'href="dev.php"') !== false, '首頁有次頁入口');
 
+echo "結案專區（熊哥 11-30；大沈審查：連結限 http(s)、長名稱不撐破）
+";
+$cl = ['closed' => [
+  ['name' => '案<b>甲</b>', 'closed' => '2026-11-30', 'features' => '功能&說明', 'reason' => '原因"一"', 'archive' => '歸檔位置甲', 'repo_url' => 'javascript:alert(1)', 'planner' => ['AAA', 'BBB']],
+  ['name' => '案乙', 'repo_url' => 'https://github.com/x/y'],
+  'not-an-array',
+]];
+$hc = devprojects_render_closed($cl);
+ok(strpos($hc, '<b>甲</b>') === false && strpos($hc, '&lt;b&gt;甲') !== false, '結案：案名 HTML 跳脫');
+ok(strpos($hc, 'javascript:') === false, '結案：javascript: 程式庫連結不輸出');
+ok(strpos($hc, 'href="https://github.com/x/y"') !== false, '結案：https 程式庫連結正常');
+ok(strpos($hc, '功能說明：') !== false && strpos($hc, '結案原因：') !== false && strpos($hc, '歸檔位置：') !== false, '結案：功能、原因、歸檔三欄都有');
+ok(strpos($hc, 'AAA、BBB') !== false, '結案：Planner 票列出');
+ok(substr_count($hc, 'class="dp-proj"') === 2, '結案：非陣列項目略過、欄位缺漏不報錯');
+ok(strpos(devprojects_render_closed(['projects' => []]), '目前沒有結案的開發案') !== false, '結案：沒有 closed 欄位顯示空狀態');
+ok(strpos(devprojects_render_closed(['closed' => ['不是記錄', 3]]), '目前沒有結案的開發案') !== false, '結案：全部無效項目也顯示空狀態');
+ok(strpos(devprojects_render_closed(null), '目前沒有結案的開發案') !== false, '結案：無資料顯示空狀態');
+ok(strpos($dev, 'devprojects_render_closed(') !== false && strpos($dev, 'overflow-wrap:anywhere') !== false, '結案：次頁有輸出且案名可斷行');
+
 @unlink($f); @rmdir($dir);
 echo "$n 項，失敗 $fail\n";
 exit($fail ? 1 : 0);
