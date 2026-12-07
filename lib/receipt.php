@@ -391,7 +391,7 @@ function rcpt_product_summary(PDO $d, int $batchId): array {
 
 // 第七項：一鍵把整批清單上的品名換成對到的收據品名（含多品項明細）。
 // 只限未配號批次，而且整批不能有任何一張收據編號（有就整個拒絕、什麼都不改）；同一交易、持批次列鎖（與配號同一把）。
-// 回傳 ['rows' => 改了幾張收據（列）, 'pairs' => ["舊 → 新" => 次數]]
+// 回傳 ['rows' => 改了幾張收據（列）, 'items' => 改了幾個品項, 'pairs' => ["舊 → 新" => 品項次數]]
 function rcpt_bulk_rename(PDO $d, int $batchId, string $who): array {
     $d->beginTransaction();
     try {
@@ -403,28 +403,33 @@ function rcpt_bulk_rename(PDO $d, int $batchId, string $who): array {
         if ($b['status'] !== 'draft' || $issued > 0) throw new RuntimeException('這一批已經有 ' . $issued . ' 張收據編號，不能一鍵更新品名（已開的收據要逐筆修改，才會留下改前改後紀錄）。這次沒有改任何一列。');
         if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品名，這一批不需要更新品名');
         $map = rcpt_item_map(rcpt_batch_items($d, $batchId));
-        $rows = $d->prepare('SELECT id, product FROM donation WHERE batch_id = ? ORDER BY row_no FOR UPDATE'); $rows->execute([$batchId]);
+        $rows = $d->prepare('SELECT id, product, EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = donation.id) AS has_items FROM donation WHERE batch_id = ? ORDER BY row_no FOR UPDATE'); $rows->execute([$batchId]);
         $its = $d->prepare('SELECT di.id, di.donation_id, di.product FROM donation_item di JOIN donation dn ON dn.id = di.donation_id WHERE dn.batch_id = ? ORDER BY di.id FOR UPDATE OF di'); $its->execute([$batchId]);
         $upD = $d->prepare('UPDATE donation SET product = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?');
         $upI = $d->prepare('UPDATE donation_item SET product = ? WHERE id = ?');
-        $changed = []; $pairs = [];
+        // 審查 2f21ea0：列數與品名對照分開算——列數＝有改到的不同收據（donation.id），對照＝每一個品項各記一次「舊 → 新」。
+        // 多品項收據的 donation.product 只是第一項的鏡像（照樣同步更新），不重複計入對照；單品項收據（沒有明細列）才用 donation.product 計。
+        $changed = []; $pairs = []; $nItems = 0;
+        $note = function (string $from, string $to) use (&$pairs, &$nItems) { $k = $from . ' → ' . $to; $pairs[$k] = ($pairs[$k] ?? 0) + 1; $nItems++; };
         foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $it = rcpt_match_item($map, (string)$r['product']);
             if (!$it || ($to = rcpt_receipt_name($it)) === $r['product']) continue;
             $upD->execute([$to, $who, (int)$r['id'], $batchId]);
-            $changed[(int)$r['id']] = true; $k = $r['product'] . ' → ' . $to; $pairs[$k] = ($pairs[$k] ?? 0) + 1;
+            $changed[(int)$r['id']] = true;
+            if (!$r['has_items']) $note((string)$r['product'], $to);
         }
         foreach ($its->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $it = rcpt_match_item($map, (string)$r['product']);
             if (!$it || ($to = rcpt_receipt_name($it)) === $r['product']) continue;
             $upI->execute([$to, (int)$r['id']]);
-            if (!isset($changed[(int)$r['donation_id']])) { $k = $r['product'] . ' → ' . $to; $pairs[$k] = ($pairs[$k] ?? 0) + 1; }
             $changed[(int)$r['donation_id']] = true;
+            $note((string)$r['product'], $to);
         }
         $n = count($changed);
-        rcpt_audit($d, $who, 'bulk_rename', $batchId, $n ? '一鍵更新品名，共 ' . $n . ' 列：' . implode('；', array_map(fn($k, $v) => "$k ×$v", array_keys($pairs), $pairs)) : '一鍵更新品名：沒有需要更新的列');
+        ksort($pairs, SORT_STRING);
+        rcpt_audit($d, $who, 'bulk_rename', $batchId, $n ? '一鍵更新品名，共 ' . $n . ' 列（' . $nItems . ' 個品項）：' . implode('；', array_map(fn($k, $v) => "$k ×$v", array_keys($pairs), $pairs)) : '一鍵更新品名：沒有需要更新的列');
         $d->commit();
-        return ['rows' => $n, 'pairs' => $pairs];
+        return ['rows' => $n, 'items' => $nItems, 'pairs' => $pairs];
     } catch (Throwable $e) {
         if ($d->inTransaction()) $d->rollBack();
         throw $e;

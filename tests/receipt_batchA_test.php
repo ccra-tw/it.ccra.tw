@@ -241,8 +241,27 @@ ok($after == [1 => '收據米', 2 => '收據米', 3 => '收據米', 4 => '平台
 ok($d->query("SELECT string_agg(product, ',' ORDER BY sort) FROM donation_item WHERE donation_id = $rid5")->fetchColumn() === '收據米,進貨油', '多品項明細也一起換（進貨油沒有收據品名，維持進貨品名）');
 ok(str_contains($o, 'ok=renamed3#rename') && str_contains(req($E, ['a' => 'batch', 'id' => $bA, 'ok' => 'renamed3']), '已一次更新 3 列的品名'), '回報改了幾列（第 1、3、5 列 → 3 列；第 2 列本來就是收據品名）');
 ok(str_contains((string)$d->query("SELECT detail FROM audit WHERE action = 'bulk_rename' AND batch_id = $bA ORDER BY id DESC LIMIT 1")->fetchColumn(), '共 3 列'), '稽核記一筆，含改了幾列');
+$au = (string)$d->query("SELECT detail FROM audit WHERE action = 'bulk_rename' AND batch_id = $bA ORDER BY id DESC LIMIT 1")->fetchColumn();
+ok(str_contains($au, '共 3 列（3 個品項）') && str_contains($au, '平台米B → 收據米 ×2') && str_contains($au, '進貨米 → 收據米 ×1') && !str_contains($au, '進貨油 →'), '稽核逐項記「舊 → 新」：第 1 列與第 5 列明細的平台米B 共 2 次、第 3 列進貨米 1 次；沒改的進貨油不記');
 $o = req($E, ['a' => 'batch', 'id' => $bA], 'POST', ['csrf' => $csrf($E), 'do' => 'bulk_rename']);
 ok(str_contains($o, 'ok=renamed0'), '再按一次：沒有要改的，回報 0 列');
+// 審查 2f21ea0：同一張收據有兩個不同品名、各自換成不同收據品名 → 兩組對照都要記，列數只算一次
+$d->exec("INSERT INTO batch (source, track, in_date, created_by) VALUES ('個人', '食', '2026-12-03', 'ed@test')");
+$bR = (int)$d->query('SELECT max(id) FROM batch')->fetchColumn();
+$d->exec("INSERT INTO batch_item (batch_id, code, name, qty, unit, receipt_name, alias) VALUES ($bR, 'M1', '假進貨米', 5, '包', '收據米甲', '平台米甲'), ($bR, 'M2', '假進貨油', 5, '瓶', '收據油乙', '平台油乙')");
+$insR = $d->prepare("INSERT INTO donation (batch_id, row_no, name, product, qty, send) VALUES (?,?,?,?,?,false) RETURNING id");
+$insR->execute([$bR, 1, '兩品名測試甲', '平台米甲', 1]); $rA = (int)$insR->fetchColumn();
+$insR->execute([$bR, 2, '兩品名測試乙', '假進貨米', 1]); $rB = (int)$insR->fetchColumn();
+$insR->execute([$bR, 3, '單品名測試丙', '平台油乙', 2]); $rC = (int)$insR->fetchColumn();
+$d->exec("INSERT INTO donation_item (donation_id, product, qty, sort) VALUES ($rA, '平台米甲', 1, 0), ($rA, '平台油乙', 2, 1), ($rB, '假進貨米', 1, 0), ($rB, '平台油乙', 1, 1)");
+$rr = rcpt_bulk_rename($d, $bR, 'ed@test');
+$itR = fn($rid) => $d->query("SELECT string_agg(product, ',' ORDER BY sort) FROM donation_item WHERE donation_id = $rid")->fetchColumn();
+ok($itR($rA) === '收據米甲,收據油乙' && $itR($rB) === '收據米甲,收據油乙'
+   && $d->query("SELECT string_agg(product, ',' ORDER BY row_no) FROM donation WHERE batch_id = $bR")->fetchColumn() === '收據米甲,收據米甲,收據油乙', '同一張收據兩個不同品名都換成各自的收據品名（主列同步為第一項）');
+ok($rr['rows'] === 3 && $rr['items'] === 5, '列數算不同收據 3 列、品項 5 個（回傳 ' . $rr['rows'] . ' 列／' . $rr['items'] . ' 項）');
+$au = (string)$d->query("SELECT detail FROM audit WHERE action = 'bulk_rename' AND batch_id = $bR ORDER BY id DESC LIMIT 1")->fetchColumn();
+ok(str_contains($au, '共 3 列（5 個品項）') && str_contains($au, '平台米甲 → 收據米甲 ×1') && str_contains($au, '平台油乙 → 收據油乙 ×3') && str_contains($au, '假進貨米 → 收據米甲 ×1'), '稽核記下每一組「舊 → 新」與次數（同一張收據的第二個品名不會漏）：' . $au);
+
 // 已配號批次 → 拒絕
 $d->exec("UPDATE donation SET product = '收據米' WHERE id = $rid4");
 req($E, ['a' => 'batch', 'id' => $bA], 'POST', ['csrf' => $csrf($E), 'do' => 'assign']);
