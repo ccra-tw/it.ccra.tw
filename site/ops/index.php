@@ -495,6 +495,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <div class="sec" style="margin:0"><h2>🧩 開發案狀態</h2><small>查看開發案狀態 →</small></div>
   </a>
 
+  <a class="box hostbox" href="systems.php" id="systems">
+    <div class="sec" style="margin:0"><h2>🚀 已上線系統</h2><small>查看已上線系統 →</small></div>
+  </a>
+
   <a class="box hostbox <?= $bad ? 'bad' : 'good' ?>" href="/status/" id="hosts">
     <div class="sec" style="margin:0"><h2><?= $bad ? '🔴' : '🟢' ?> 網站監控</h2><small><?= $up ? '更新於 ' . h(date('H:i', $up['at'])) : '' ?>　點這裡看詳情 →</small></div>
     <?php if (!$up): ?><p class="err"><?= h($upErr) ?></p>
