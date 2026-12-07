@@ -77,10 +77,10 @@ CREATE TABLE IF NOT EXISTS option_item (
   UNIQUE (kind, code));
 -- 2026-12-07 收據調整第一階段（業務單位 12/07 需求，主任同意）。只加可為空／有預設值的欄位，不搬資料、不改舊值：
 --   donation.title：收據抬頭。NULL 或空白＝沿用 name（舊資料補印與改版前逐字相同）
---   donation.remark：收據備註（版型三，只印在食字軌、品項表格之後）。NULL 或空白＝不印
+--   batch.remark：收據備註（版型三；業務單位 12/07 確認「同一批全部一樣」，存在批次）。只印在食字軌、品項表格之後；NULL 或空白＝不印
 --   batch_item.receipt_name：收據品名（空白＝同進貨品名）；batch_item.alias：別名（平台商品名，一行一個）
 ALTER TABLE donation ADD COLUMN IF NOT EXISTS title text;
-ALTER TABLE donation ADD COLUMN IF NOT EXISTS remark text;
+ALTER TABLE batch ADD COLUMN IF NOT EXISTS remark text;
 ALTER TABLE batch_item ADD COLUMN IF NOT EXISTS receipt_name text NOT NULL DEFAULT '';
 ALTER TABLE batch_item ADD COLUMN IF NOT EXISTS alias text NOT NULL DEFAULT '';
 SQL);
@@ -425,9 +425,9 @@ function rcpt_title(array $row): string {
     $t = (string)($row['title'] ?? '');
     return rcpt_is_blank($t) ? (string)$row['name'] : $t;
 }
-// 第八項：收據備註（版型三：食字軌、品項表格之後）。空白回 ''＝不印
-function rcpt_remark(array $row): string {
-    $t = str_replace("\r\n", "\n", (string)($row['remark'] ?? ''));
+// 第八項：收據備註（版型三：食字軌、品項表格之後）。傳入批次列（batch.remark，同一批全部一樣）；空白回 ''＝不印
+function rcpt_remark(array $batch): string {
+    $t = str_replace("\r\n", "\n", (string)($batch['remark'] ?? ''));
     return rcpt_is_blank($t) ? '' : trim($t, "\n");
 }
 // 第八項：食字軌一張 A4（overflow:hidden）放不放得下的估計，給列印預覽先警示（頁面腳本另以實際版面高度再檢查一次）。

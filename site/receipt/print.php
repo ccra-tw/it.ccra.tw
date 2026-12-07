@@ -79,8 +79,9 @@ $itemMap = rcpt_item_map(rcpt_batch_items($d, $id));   // 12/07 第六項：單�
 $unitOf = fn(string $p) => (string)(rcpt_match_item($itemMap, $p)['unit'] ?? '');
 $rowItems = $b['track'] === '食' ? rcpt_items($d, array_column($rows, 'id')) : [];   // 繁英姊 11/25：一張收據列多個品項
 // 12/07 第八項：版型三加了備註後，一張 A4（overflow:hidden）可能放不下 → 預覽先依估計警示；頁面腳本再依實際版面高度檢查
+$remark = $b['track'] === '食' ? rcpt_remark($b) : '';   // 收據備註存在批次（同一批全部一樣），只印在食字軌
 $ovf = [];
-if ($b['track'] === '食') foreach ($rows as $r) if (rcpt_food_overflow(rcpt_row_items($r, $rowItems), rcpt_remark($r))) $ovf[] = (string)$r['receipt_no'];
+if ($b['track'] === '食') foreach ($rows as $r) if (rcpt_food_overflow(rcpt_row_items($r, $rowItems), $remark)) $ovf[] = (string)$r['receipt_no'];
 [$ry, $rm, $rd] = explode('/', $date);
 $handlerStamp = is_file(STATE_DIR . '/receipt-stamps/handler-' . $b['handler'] . '.png') ? 'handler-' . $b['handler'] : '';
 $contents = trim($b['contents']);
@@ -230,7 +231,7 @@ addEventListener('load', function () { rcOverflowCheck(); if (document.fonts && 
 <div style="text-align:right">捐贈物資，明細如下：</div>
 <table><tr><th>品名</th><th style="width:22mm">數量</th><th style="width:18mm">單位</th></tr>
 <?php foreach (rcpt_row_items($r, $rowItems) as $it): ?><tr><td><?= h($it['product']) ?></td><td style="text-align:right"><?= (int)$it['qty'] ?></td><td><?= h($unitOf((string)$it['product'])) ?></td></tr><?php endforeach; ?></table>
-<?php if (($rm0 = rcpt_remark($r)) !== ''): /* 12/07 第八項：備註只在有填時印；沒填時這一行不輸出任何字元（舊收據補印逐字相同） */ ?><div class="rnote"><?= h($rm0) ?></div>
+<?php if ($remark !== ''): /* 12/07 第八項：批次備註只在有填時印；沒填時這一行不輸出任何字元（舊收據補印逐字相同） */ ?><div class="rnote"><?= h($remark) ?></div>
 <?php endif; ?>
 <div class="mail"><?= h($r['zip'] . $r['city'] . '　' . $r['address']) ?><br><?= h($r['name']) ?>　收</div>
 <div>勸 募 字 號：衛部救字第1141364671號<br>法人登記證書字號：登記簿第29冊第24頁第855號<br>國稅局統一編號：83867936<br>地址：234新北市永和區保生路1號20樓<br>電話：(02)8660-9995</div>
