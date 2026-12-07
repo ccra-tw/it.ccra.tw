@@ -10,7 +10,16 @@ require_once __DIR__ . '/db.php';
 const RCPT_TRACKS = ['物', '食'];
 const RCPT_SOURCES = ['ibon' => '物', 'i預購' => '物', '家庭雲端' => '食', '個人' => '食', '企業團體' => '食'];
 const RCPT_ROLES = ['edit', 'view'];
-const RCPT_PAGE = 200;   // 11/24 繁英姊：批次明細每頁筆數（5,089 筆一次畫出太慢）
+const RCPT_PAGE = 200;
+// 後來加的欄位 [表, 欄, 型別]（rcpt_db() 缺的才 ALTER；只加不刪、不搬資料）
+//   mailed_on：寄出日期（業務單位 11/12）；title／remark／receipt_name／alias：12/07 第一階段（說明見 rcpt_db）
+const RCPT_ADD_COLUMNS = [
+    ['donation', 'mailed_on', 'date'],
+    ['donation', 'title', 'text'],
+    ['batch', 'remark', 'text'],
+    ['batch_item', 'receipt_name', "text NOT NULL DEFAULT ''"],
+    ['batch_item', 'alias', "text NOT NULL DEFAULT ''"],
+];   // 11/24 繁英姊：批次明細每頁筆數（5,089 筆一次畫出太慢）
 
 function rcpt_db(): PDO {
     $d = itdb('receipt');
@@ -46,7 +55,6 @@ CREATE TABLE IF NOT EXISTS donation (
   updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (batch_id, row_no));
 CREATE INDEX IF NOT EXISTS donation_order_no ON donation (order_no) WHERE order_no <> '';
-ALTER TABLE donation ADD COLUMN IF NOT EXISTS mailed_on date;
 -- 大沈 R-itsu-1112-01 P1：同一訂單編號只能有一張有效收據（已配號、未作廢），由資料庫擋，跨批次、跨字軌與日期都有效
 CREATE UNIQUE INDEX IF NOT EXISTS donation_order_issued ON donation (order_no) WHERE receipt_no IS NOT NULL AND NOT void AND order_no <> '';   -- 寄出日期（業務單位 11/12：要記錄哪一天寄出收據）
 CREATE TABLE IF NOT EXISTS print_log (
@@ -79,11 +87,14 @@ CREATE TABLE IF NOT EXISTS option_item (
 --   donation.title：收據抬頭。NULL 或空白＝沿用 name（舊資料補印與改版前逐字相同）
 --   batch.remark：收據備註（版型三；業務單位 12/07 確認「同一批全部一樣」，存在批次）。只印在食字軌、品項表格之後；NULL 或空白＝不印
 --   batch_item.receipt_name：收據品名（空白＝同進貨品名）；batch_item.alias：別名（平台商品名，一行一個）
-ALTER TABLE donation ADD COLUMN IF NOT EXISTS title text;
-ALTER TABLE batch ADD COLUMN IF NOT EXISTS remark text;
-ALTER TABLE batch_item ADD COLUMN IF NOT EXISTS receipt_name text NOT NULL DEFAULT '';
-ALTER TABLE batch_item ADD COLUMN IF NOT EXISTS alias text NOT NULL DEFAULT '';
+--   （欄位清單在 RCPT_ADD_COLUMNS，缺的才 ALTER，見下方）
 SQL);
+    // 新增欄位：先查 information_schema，缺的才 ALTER TABLE。
+    // ALTER TABLE … ADD COLUMN IF NOT EXISTS 即使欄位已經在，也要先拿到整張表的 ACCESS EXCLUSIVE 鎖；這段每個請求連線都會跑，
+    // 遇到別的連線正持有批次列鎖（配號、匯入、修改中）就會卡住或逾時，排隊中的鎖還會擋住其他所有讀取（12/07 伺服器測試抓到）。
+    $have = array_fill_keys($d->query("SELECT table_name || '.' || column_name FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name IN ('donation', 'batch', 'batch_item')")->fetchAll(PDO::FETCH_COLUMN), true);
+    foreach (RCPT_ADD_COLUMNS as [$t, $c, $def]) if (!isset($have["$t.$c"])) $d->exec("ALTER TABLE $t ADD COLUMN IF NOT EXISTS $c $def");
     // 第一次建表時把原本寫在程式裡的值放進去，只做一次（之後改名、停用都不會被補回來）
     if (!$d->query("SELECT 1 FROM settings WHERE k = 'opt_seeded'")->fetchColumn()) {
         $d->beginTransaction();

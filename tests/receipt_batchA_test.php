@@ -83,6 +83,11 @@ $col = $raw->query("SELECT is_nullable FROM information_schema.columns WHERE tab
 ok($col === 'YES', '收據抬頭欄可為空（nullable）');
 $d = rcpt_db();   // 本行程再跑第三次
 ok(true, '同一行程再執行一次也不出錯');
+// 欄位都在之後，連線時不可再對表做 ALTER（ALTER TABLE … IF NOT EXISTS 也要拿 ACCESS EXCLUSIVE 鎖，會被正在配號／修改的批次列鎖卡住）
+$d->beginTransaction(); $d->query("SELECT id FROM batch WHERE id = $bOldF FOR UPDATE"); $d->query("SELECT id FROM batch_item LIMIT 1 FOR UPDATE"); $d->query("SELECT id FROM donation WHERE batch_id = $bOldF FOR UPDATE");
+$m3 = (string)shell_exec('env ITCCRA_TEST_DB=1 PGOPTIONS=' . escapeshellarg('-c lock_timeout=500ms') . ' RCPT_LIB=' . escapeshellarg($LIB) . ' php -r ' . escapeshellarg('require getenv("RCPT_LIB") . "/receipt.php"; rcpt_db(); echo "MIG-OK";') . ' 2>&1');
+$d->rollBack();
+ok(str_contains($m3, 'MIG-OK'), '另一連線持有批次／明細列鎖時，新連線的 rcpt_db() 不會卡鎖（欄位已在就不 ALTER）' . (str_contains($m3, 'MIG-OK') ? '' : '：' . substr($m3, 0, 300)));
 $d->exec("INSERT INTO users VALUES ('ed@test','edit',''),('vw@test','view','') ON CONFLICT DO NOTHING");
 $d->exec("INSERT INTO settings (k, v) VALUES ('letter', '敬愛的捐贈者：\n感謝您的愛心。\n\n測試協會 敬上') ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v");
 $secret = trim((string)file_get_contents('/var/lib/it-ccra/form_secret'));
@@ -162,7 +167,7 @@ $d->exec("UPDATE batch SET remark = '物字軌不該印的備註' WHERE id = $bO
 $pg = preq($E, ['id' => $bOldG, 'one' => $g['id']]);
 ok(!str_contains($pg, '物字軌不該印的備註') && !str_contains($pg, 'class="rnote"'), '物字軌（預印紙）批次即使有備註資料也不印');
 ok(str_contains(req($E, ['a' => 'batch', 'id' => $bOldG], 'POST', ['csrf' => $csrf($E), 'do' => 'batch_remark', 'remark' => 'x']), '只印在食字軌'), '物字軌批次不能存收據備註');
-$d->exec("UPDATE batch SET remark = NULL WHERE id = $bOldG");
+$d->exec("UPDATE batch SET remark = NULL WHERE id = $bOldG"); $d->exec("UPDATE donation SET title = NULL WHERE id = {$g['id']}");   // 前面「抬頭」測試設過抬頭，清掉才是比對備註
 $same(['id' => $bOldG, 'one' => $g['id']], '物字軌：備註清掉後補印仍與改版前逐字相同', '物(115)11110001');
 req($E, ['a' => 'batch', 'id' => $bOldF], 'POST', ['csrf' => $csrf($E), 'do' => 'batch_remark', 'remark' => " \r\n "]);
 ok($d->query("SELECT remark IS NULL FROM batch WHERE id = $bOldF")->fetchColumn() === true, '備註清成空白 → 存 NULL');
