@@ -13,12 +13,14 @@ function systems_file(): string {
     return $env !== '' ? $env : SYSTEMS_FILE;
 }
 
-/** 單筆驗證：回傳整理後的資料，不合格回傳 null */
+/** 單筆驗證：$e 是 JSON 物件（stdClass）或關聯陣列；回傳整理後的資料，不合格回傳 null。
+ *  欄位沒給 → 空字串；有給就必須是字串（明寫 null、數字、陣列、物件都不收，大沈 12/07 審查） */
 function systems_entry($e): ?array {
-    if (!is_array($e)) return null;
+    if ($e instanceof stdClass) $e = get_object_vars($e);
+    if (!is_array($e) || ($e !== [] && array_is_list($e))) return null;
     $out = [];
     foreach (['name', 'url', 'users', 'note'] as $k) {
-        $v = $e[$k] ?? '';
+        $v = array_key_exists($k, $e) ? $e[$k] : '';
         if (!is_string($v)) return null;
         $out[$k] = trim($v);
     }
@@ -33,8 +35,9 @@ function systems_data(?string $file = null): array {
     if (!is_file($file)) return [null, '還沒有已上線系統資料（主機上的資料檔不存在）。'];
     $raw = @file_get_contents($file);
     if ($raw === false) return [null, '已上線系統資料檔讀不到（請檢查檔案權限）。'];
-    $d = json_decode($raw, true);
-    if (!is_array($d) || ($d !== [] && !array_is_list($d))) return [null, '已上線系統資料格式不對（應為 JSON 陣列）。'];
+    // 不用 assoc 解碼：JSON 物件會變 stdClass，才分得出 {} 與 []（assoc 解碼兩者都是空陣列；大沈 12/07 審查）
+    $d = json_decode($raw);
+    if (!is_array($d)) return [null, '已上線系統資料格式不對（應為 JSON 陣列）。'];
     $list = []; $bad = 0;
     foreach ($d as $e) {
         $ok = systems_entry($e);

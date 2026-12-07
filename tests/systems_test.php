@@ -24,6 +24,27 @@ file_put_contents($f, '[]');
 [$d, $w] = systems_data($f);
 ok($d === [] && $w === '', '空陣列 → 沒有系統、沒有警示');
 ok(strpos(systems_render($d, $w), '目前沒有列出的系統') !== false, '空清單顯示空狀態');
+file_put_contents($f, '{}');
+[$d, $w] = systems_data($f);
+ok($d === null && strpos($w, '格式不對') !== false, '空物件 {} → 說格式不對，不當成空清單（大沈 12/07）');
+foreach (['"x"', '3', 'null', 'true'] as $raw) {
+    file_put_contents($f, $raw);
+    [$d, $w] = systems_data($f);
+    ok($d === null && strpos($w, '格式不對') !== false, "最外層是 $raw → 說格式不對");
+}
+
+echo "欄位明寫 null 不收（沒給才算空字串；大沈 12/07）\n";
+foreach (['name', 'url', 'users', 'note'] as $k) {
+    $e = ['name' => '系統甲', 'url' => 'https://example.org/', 'users' => '測試甲', 'note' => '備註'];
+    $e[$k] = null;
+    file_put_contents($f, json_encode([$e, ['name' => '系統乙']], JSON_UNESCAPED_UNICODE));
+    [$d, $w] = systems_data($f);
+    ok(is_array($d) && count($d) === 1 && $d[0]['name'] === '系統乙' && strpos($w, '1 筆') !== false, "\"$k\": null → 這筆略過並警示");
+}
+file_put_contents($f, '[{"name":"系統甲","users":{"a":"測試甲"}},["系統乙"],{}]');
+[$d, $w] = systems_data($f);
+ok($d === [] && strpos($w, '3 筆') !== false, '欄位是物件、項目是陣列、空物件 → 都略過');
+ok(systems_entry((object)['name' => '物件甲']) !== null && systems_entry(['name' => '陣列甲']) !== null, 'systems_entry 接受 JSON 物件與關聯陣列');
 
 echo "有效資料與驗證\n";
 $good = [
