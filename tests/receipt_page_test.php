@@ -218,7 +218,7 @@ ok((int)$d->query("SELECT count(*) FROM print_log WHERE batch_id=$b9")->fetchCol
 
 echo "手機版面\n";
 $rcss = (string)file_get_contents($SITE . '/assets/receipt.css');   // 11/18 介面改版：手機卡片規則移到 assets/receipt.css
-ok(str_contains($pg, 'table class="rows"') && str_contains($pg, '/assets/receipt.css') && str_contains($rcss, '@media (max-width:700px)') && str_contains($rcss, ".rows td[data-l]::before") && str_contains($pg, 'data-l="寄出日期"') && str_contains($pg, 'data-l="收件人"'), '批次表在窄螢幕改卡片（欄名標籤、儲存鍵留在卡片內）');
+ok(str_contains($pg, 'table class="rows list"') && str_contains($pg, '/assets/receipt.css') && str_contains($rcss, '@media (max-width:700px)') && str_contains($rcss, ".rows td[data-l]::before") && str_contains($pg, 'data-l="寄發／寄出日期"') && str_contains($pg, 'data-l="抬頭／收件人／統編"'), '批次表在窄螢幕改卡片（欄名標籤、儲存鍵留在卡片內）');
 
 echo "配號後修改與寄出日期\n";
 $rid = (int)$d->query("SELECT id FROM donation WHERE batch_id=$bid AND order_no='O-2'")->fetchColumn();
@@ -572,7 +572,7 @@ ok(str_contains($gb, 'X-TEST-LOCATION: ./?a=batch&id=' . $bc . '&p=3&ok=bulk'), 
 echo "統一編號、訂單編號與品名補登（繁英姊 11/24）\n";
 $r2 = $d->query("SELECT id, name FROM donation WHERE batch_id = $bs AND row_no = 2")->fetch(PDO::FETCH_ASSOC);
 $gb2 = req($E, ['a' => 'batch', 'id' => $bs]);
-ok(str_contains($gb2, 'name="tax_id"') && str_contains($gb2, 'name="order_no"') && str_contains($gb2, '<th>統編</th>'), '已配號批次的清單有統編欄、訂單編號可編輯');
+ok(str_contains($gb2, 'name="tax_id"') && str_contains($gb2, 'name="order_no"') && str_contains($gb2, '收件人／統編</th>'), '已配號批次的清單有統編欄、訂單編號可編輯');
 $rowPost = fn($extra) => req($E, ['a' => 'batch', 'id' => $bs], 'POST', array_merge(['csrf' => $csrf($E), 'do' => 'row', 'rid' => $r2['id'], 'name' => $r2['name'], 'zip' => '', 'city' => '', 'address' => ''], $extra));
 ok(str_contains($rowPost(['order_no' => 'SINGLE-1119-1']), '已經開過收據'), '補登的訂單編號已有有效收據時擋下（看得懂的訊息）');
 ok(str_contains($rowPost(['order_no' => '', 'tax_id' => '1234']), '統一編號要是 8 位數字'), '統編不是 8 位數字擋下');
@@ -645,7 +645,7 @@ $bpz = (int)$d->query("SELECT id FROM batch WHERE po_no = '11511050009'")->fetch
 ok($bpz > 0 && str_contains($sv, 'X-TEST-LOCATION: ./?a=batch&id=' . $bpz . '&ok=saved&pf=1#single'), '儲存後轉到批次頁，網址只帶批次與 pf=1' . ($bpz ? '' : '：' . substr(strip_tags($sv), 0, 200)));
 ok(!preg_match('#X-TEST-LOCATION:[^\n]*(pf_name|pf_addr|pf_attn|%E6%B8%AC|測試量販|文化路)#u', $sv), '轉址網址不含收據抬頭、收件人、地址（大沈審 5b711e9）');
 $ps = req($E, ['a' => 'batch', 'id' => $bpz, 'pf' => '1']);
-ok(str_contains($ps, 'id="s_name" name="name" value="測試量販股份有限公司"') && str_contains($ps, 'id="s_city" name="city" value="新北市板橋區"') && str_contains($ps, 'value="文化路一段100號"') && str_contains($ps, '收件人「測試分店 陳主任」'), '單筆輸入從伺服器暫存帶入收據抬頭、縣市區與地址，並提示收件人');
+ok(str_contains($ps, 'id="s_title" name="title" value="測試量販股份有限公司"') && str_contains($ps, 'id="s_name" name="name" value="測試分店 陳主任"') && str_contains($ps, 'id="s_city" name="city" value="新北市板橋區"') && str_contains($ps, 'value="文化路一段100號"') && str_contains($ps, '收件人「測試分店 陳主任」'), '單筆輸入從伺服器暫存帶入收據抬頭、縣市區與地址，並提示收件人');
 $d->exec("INSERT INTO users VALUES ('ed2@test','edit','') ON CONFLICT DO NOTHING");
 ok(!str_contains(req('ed2@test', ['a' => 'batch', 'id' => $bpz, 'pf' => '1']), '測試量販股份有限公司'), '別的編輯帳號開同一批讀不到這份暫存');
 $bOther = (int)$d->query("SELECT id FROM batch WHERE id <> $bpz AND status = 'draft' ORDER BY id DESC LIMIT 1")->fetchColumn();
