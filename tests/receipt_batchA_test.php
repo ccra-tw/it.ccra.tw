@@ -15,55 +15,17 @@ function req($email, $get, $method = 'GET', $post = [], $page = 'index.php') {
     return (string)shell_exec("env $env php " . escapeshellarg(__DIR__ . '/req.php') . ' 2>&1');
 }
 function preq($email, $get) { return req($email, $get, 'GET', [], 'print.php'); }
-// 列印頁裡「收據本身」那一段（從第一個 .page 到 .pages 結束前）
+// 列印頁裡「收據本身」那一段：第一個 <div class="page"> 或 <div class="page food">（不是外層的 <div class="pages">）到 .pages 結束前。
+// 每張收據之後就是下一張或 .pages 的結尾，中間沒有其他輸出，所以這一段就是全部收據的原始 HTML。
 function pages_of(string $out): string {
-    $s = strpos($out, '<div class="page'); $e = strrpos($out, "</div>\n</body>");
-    return ($s === false || $e === false || $e < $s) ? '' : substr($out, $s, $e - $s);
+    if (!preg_match('#<div class="page(?: food)?">#', $out, $m, PREG_OFFSET_CAPTURE)) return '';
+    $s = $m[0][1]; $e = strrpos($out, "</div>\n</body>");
+    return ($e === false || $e < $s) ? '' : substr($out, $s, $e - $s);
 }
-
-// ── 改版前（main @ eaef8b2）print.php 的收據版面，逐字照抄，用來證明「抬頭、備註空白時補印逐字相同」 ──
-// 食字軌：頁首與簽章列是固定內容（本次沒有改），簽章列含承辦人章，直接取實際輸出的那一段；其餘逐字照舊版
-function old_food_page(array $r, array $rowItems, array $units, string $date, string $sign): string {
-    [$ry, $rm, $rd] = explode('/', $date);
-    $o = "<div class=\"page food\">\n"
-       . "<div class=\"hd\"><img class=\"logo\" src=\"/img/logo.png\" alt=\"CCRA\"><div class=\"org\">社團法人中華基督教救助協會</div><div>Chinese Christian Relief Association</div>\n"
-       . "<small>234新北市永和區保生路1號20樓　Tel: (02) 86609995　Fax: (02) 29259995<br>統一編號：83867936　電子郵箱：support@ccra.org.tw<br>劃撥帳號：19281908　戶名：社團法人中華基督教救助協會</small>\n"
-       . "<img class=\"seal\" src=\"./stamp.php?k=seal\" alt=\"\"></div>\n"
-       . '<div class="no">編號：' . h($r['receipt_no']) . "</div>\n"
-       . "<h2>物資捐贈收據</h2>\n"
-       . '<div>茲收到 <b>' . h($r['name']) . '</b>' . ($r['tax_id'] !== '' ? '　統編 ' . h($r['tax_id']) : '') . "</div>\n"
-       . "<div style=\"text-align:right\">捐贈物資，明細如下：</div>\n"
-       . "<table><tr><th>品名</th><th style=\"width:22mm\">數量</th><th style=\"width:18mm\">單位</th></tr>\n";
-    foreach (rcpt_row_items($r, $rowItems) as $it) $o .= '<tr><td>' . h($it['product']) . '</td><td style="text-align:right">' . (int)$it['qty'] . '</td><td>' . h($units[$it['product']] ?? '') . '</td></tr>';
-    $o .= "</table>\n"
-        . '<div class="mail">' . h($r['zip'] . $r['city'] . '　' . $r['address']) . '<br>' . h($r['name']) . "　收</div>\n"
-        . "<div>勸 募 字 號：衛部救字第1141364671號<br>法人登記證書字號：登記簿第29冊第24頁第855號<br>國稅局統一編號：83867936<br>地址：234新北市永和區保生路1號20樓<br>電話：(02)8660-9995</div>\n"
-        . '<div style="margin-top:4mm">民國 ' . (int)$ry . ' 年 ' . (int)$rm . ' 月 ' . (int)$rd . " 日</div>\n"
-        . $sign
-        . "<div class=\"note\">『物資捐贈收據內容若有錯誤,請於收到收據後一星期內更正,以利本會作業』<br>※ 本收據可供您做綜合所得稅扣繳之用，需檢附發票</div>\n"
-        . "</div>\n";
-    return $o;
-}
-// 物字軌（預印紙）：逐字照舊版（位置微調 0）
-function old_goods_page(array $r, string $date, string $contents, string $letter): string {
-    $P = ['no' => [164.4, 27.2], 'date' => [165.9, 33.3], 'name' => [65.3, 40.0], 'contents' => [11.9, 61.8], 'qty' => [53.6, 70.6],
-          'addr' => [18.0, 126.9], 'to' => [18.1, 134.1], 'letter' => [8.6, 145.0]];
-    $pos = fn($k) => sprintf('left:%.1fmm;top:%.1fmm', $P[$k][0] + 0.0, $P[$k][1] + 0.0);
-    $o = "<div class=\"page\">\n"
-       . '<div class="f" style="' . $pos('no') . '">' . h($r['receipt_no']) . "</div>\n"
-       . '<div class="f" style="' . $pos('date') . '">' . h($date) . "</div>\n"
-       . '<div class="f" style="' . $pos('name') . '">' . h($r['name']) . "</div>\n"
-       . ($contents !== '' ? '<div class="f contents" style="' . $pos('contents') . '">' . h($contents) . '</div>' : '')
-       . '<div class="f" style="' . $pos('qty') . '">' . (int)$r['qty'] . "</div>\n"
-       . '<div class="f" style="' . $pos('addr') . '">' . h($r['zip'] . $r['city'] . '　' . $r['address']) . "</div>\n"
-       . '<div class="f" style="' . $pos('to') . '">' . h($r['name']) . "　收</div>\n";
-    if ($letter !== '') {
-        $o .= '<div class="f letter" style="' . $pos('letter') . '">';
-        foreach (preg_split('/\R/u', $letter) as $para) $o .= rcpt_is_blank($para) ? '<p class="blank">&nbsp;</p>' : '<p>' . h($para) . '</p>';
-        $o .= '</div>';
-    }
-    return $o . "</div>\n";
-}
+// 改版前的列印程式（基準）：tests/run_svc_test.py 從 git 取出 main 上改版前的 site/receipt/print.php（RCPT_BASELINE_REF，預設 eaef8b2），
+// 放在暫存目錄的 site/receipt/print_baseline.php（不進 repo、不會部署）。同一份測試資料分別用新舊兩版列印，收據那一段要逐字相同。
+$BASE_PRINT = $SITE . '/receipt/print_baseline.php';
+function bprint($email, $get) { return req($email, $get, 'GET', [], 'print_baseline.php'); }
 
 echo "資料表變更：可重複執行、不動舊資料\n";
 $raw = itdb('receipt');
@@ -126,28 +88,29 @@ $secret = trim((string)file_get_contents('/var/lib/it-ccra/form_secret'));
 $csrf = fn($e) => hash_hmac('sha256', 'receipt' . $e . date('Y-m-d'), $secret);
 $E = 'ed@test';
 
-echo "已開立收據補印：抬頭、備註空白時與改版前逐字相同\n";
+echo "已開立收據補印：抬頭、備註空白時與改版前逐字相同（和改版前的列印程式實際輸出比對）\n";
+ok(is_file($BASE_PRINT), '有改版前的列印程式可比對（' . $BASE_PRINT . '；請用 tests/run_svc_test.py 執行）');
 $olds = $d->query("SELECT * FROM donation WHERE batch_id = $bOldF ORDER BY row_no")->fetchAll(PDO::FETCH_ASSOC);
 $d->exec("INSERT INTO donation_item (donation_id, product, qty, sort) VALUES ({$olds[1]['id']}, '舊測試米', 3, 0), ({$olds[1]['id']}, '舊測試油', 1, 1)");   // 第二張是多品項
-$unitsOld = ['舊測試米' => '包', '舊測試油' => '瓶'];
-foreach ($olds as $k => $r) {
-    $out = preq($E, ['id' => $bOldF, 'one' => $r['id']]);
-    $pg = pages_of($out);
-    preg_match('#<div class="sign">.*?</div>\n#s', $pg, $sm);
-    $exp = old_food_page($r, rcpt_items($d, [$r['id']]), $unitsOld, rcpt_date_to_roc('2026-11-10'), $sm[0] ?? '');
-    ok($pg !== '' && $pg === $exp, '食字軌舊收據 ' . $r['receipt_no'] . ' 補印與改版前逐字相同' . ($k ? '（多品項＋統編）' : '') . ($pg === $exp ? '' : '：實際 ' . strlen($pg) . ' bytes／預期 ' . strlen($exp)));
-}
+$same = function (array $get, string $msg, string $mustHave) use ($E) {
+    $new = pages_of(preq($E, $get)); $old = pages_of(bprint($E, $get));
+    $okk = $old !== '' && str_contains($old, $mustHave) && $new === $old;
+    $why = '';
+    if (!$okk) { $i = 0; $l = min(strlen($new), strlen($old)); while ($i < $l && $new[$i] === $old[$i]) $i++;
+        $why = '：新 ' . strlen($new) . ' bytes／舊 ' . strlen($old) . " bytes，第 $i byte 起不同（新「" . substr($new, $i, 60) . '」舊「' . substr($old, $i, 60) . '」）'; }
+    ok($okk, $msg . $why);
+    return $new;
+};
+foreach ($olds as $k => $r) $same(['id' => $bOldF, 'one' => $r['id']], '食字軌舊收據 ' . $r['receipt_no'] . ' 補印與改版前逐字相同' . ($k ? '（多品項＋統編）' : ''), $r['receipt_no']);
+$same(['id' => $bOldF, 'scope' => 'all', 'part' => 'all'], '食字軌整批列印（2 張）與改版前逐字相同', '食(115)11100002');
 $d->exec("UPDATE donation SET title = '', remark = '' WHERE batch_id = $bOldF");   // 空字串（不是 NULL）也一樣
-$r = $olds[0]; $pg = pages_of(preq($E, ['id' => $bOldF, 'one' => $r['id']])); preg_match('#<div class="sign">.*?</div>\n#s', $pg, $sm);
-ok($pg === old_food_page($r, [], $unitsOld, '115/11/10', $sm[0] ?? ''), '抬頭／備註是空字串時也逐字相同');
+$same(['id' => $bOldF, 'scope' => 'all', 'part' => 'all'], '抬頭／備註是空字串時也逐字相同', '食(115)11100001');
 $d->exec("UPDATE donation SET title = '　 ', remark = E' \\n　' WHERE batch_id = $bOldF");   // 只有空白（含全形空白）
-$pg = pages_of(preq($E, ['id' => $bOldF, 'one' => $r['id']])); preg_match('#<div class="sign">.*?</div>\n#s', $pg, $sm);
-ok($pg === old_food_page($r, [], $unitsOld, '115/11/10', $sm[0] ?? '') && !str_contains($pg, 'rnote'), '抬頭／備註只有空白時視為空白，逐字相同、不印備註');
+$pg = $same(['id' => $bOldF, 'scope' => 'all', 'part' => 'all'], '抬頭／備註只有空白時視為空白，逐字相同', '食(115)11100001');
+ok(!str_contains($pg, 'rnote'), '只有空白的備註不印');
 $g = $d->query("SELECT * FROM donation WHERE batch_id = $bOldG")->fetch(PDO::FETCH_ASSOC);
-$letter = trim(rcpt_letter($d, 'ibon')); if (rcpt_is_blank($letter)) $letter = '';
-$pg = pages_of(preq($E, ['id' => $bOldG, 'one' => $g['id']]));
-$expG = old_goods_page($g, '115/11/11', '米1包、油1瓶）', $letter);
-ok($pg !== '' && $pg === $expG, '物字軌舊收據補印與改版前逐字相同（含每套內含與信）' . ($pg === $expG ? '' : '：實際 ' . strlen($pg) . ' bytes／預期 ' . strlen($expG)));
+$same(['id' => $bOldG, 'one' => $g['id']], '物字軌舊收據補印與改版前逐字相同（含每套內含與信）', '物(115)11110001');
+$same(['id' => $bOldG, 'dx' => '2', 'dy' => '-1.5'], '物字軌有位置微調時也逐字相同', '物(115)11110001');
 
 echo "收據抬頭（第一項）\n";
 $d->exec("UPDATE donation SET title = '測試抬頭股份有限公司', remark = NULL WHERE id = {$olds[0]['id']}");

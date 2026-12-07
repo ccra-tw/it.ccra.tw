@@ -975,7 +975,7 @@ $shown = array_slice($shown, ($pg - 1) * RCPT_PAGE, RCPT_PAGE);
     if ($q !== '') {
         $s = $d->prepare("SELECT dn.*, b.in_date, b.source, b.po_no FROM donation dn JOIN batch b ON b.id = dn.batch_id
             WHERE dn.name = ? OR dn.title = ? OR dn.mobile = ? OR dn.phone = ? OR dn.receipt_no = ? OR dn.order_no = ? ORDER BY b.in_date DESC LIMIT 200");
-        $s->execute([$q, $q, $q, $q, $q, $q]);   // 12/07 第一項：收據抬頭也查得到 $res = $s->fetchAll(PDO::FETCH_ASSOC);
+        $s->execute([$q, $q, $q, $q, $q, $q]); $res = $s->fetchAll(PDO::FETCH_ASSOC);   // 12/07 第一項：收據抬頭也查得到
         rcpt_audit($d, $email, 'search', null, count($res) . ' 筆');
     } ?>
 <section class="panel"><form method="get"><input type="hidden" name="a" value="search"><label for="q">姓名、收據抬頭、電話、收據編號或訂單編號（完整比對）</label>
