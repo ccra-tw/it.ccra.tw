@@ -121,10 +121,14 @@ $same(['id' => $bOldG, 'dx' => '2', 'dy' => '-1.5'], '物字軌有位置微調�
 echo "收據抬頭（第一項）\n";
 $d->exec("UPDATE donation SET title = '測試抬頭股份有限公司' WHERE id = {$olds[0]['id']}"); $d->exec("UPDATE batch SET remark = NULL WHERE id = $bOldF");
 $pf = preq($E, ['id' => $bOldF, 'one' => $olds[0]['id']]);
-ok(str_contains($pf, '茲收到 <b>測試抬頭股份有限公司</b>') && str_contains($pf, '<br>舊資料測試甲　收</div>') && !str_contains($pf, '茲收到 <b>舊資料測試甲</b>'), '食字軌：有抬頭時「茲收到」印抬頭，郵寄處仍印收件人');
+ok(str_contains($pf, '茲收到 <b>測試抬頭股份有限公司</b>') && str_contains($pf, '<br>測試抬頭股份有限公司　收</div>') && !str_contains($pf, '舊資料測試甲　收') && !str_contains($pf, '茲收到 <b>舊資料測試甲</b>'), '食字軌：有抬頭時「茲收到」與郵寄處都印抬頭（繁英姊 12/08 選甲：抬頭＋「收」）');
 $d->exec("UPDATE donation SET title = '測試抬頭物字軌' WHERE id = {$g['id']}");
 $pg = preq($E, ['id' => $bOldG, 'one' => $g['id']]);
-ok(str_contains($pg, 'left:65.3mm;top:40.0mm">測試抬頭物字軌</div>') && str_contains($pg, 'left:18.1mm;top:134.1mm">舊資料測試乙　收</div>'), '物字軌：姓名位置印抬頭，「收」那行仍印收件人（位置不變）');
+ok(str_contains($pg, 'left:65.3mm;top:40.0mm">測試抬頭物字軌</div>') && str_contains($pg, 'left:18.1mm;top:134.1mm">測試抬頭物字軌　收</div>') && !str_contains($pg, '舊資料測試乙　收'), '物字軌：姓名位置與「收」那行都印抬頭（位置不變；繁英姊 12/08 選甲）');
+$d->exec("UPDATE donation SET title = NULL WHERE id = {$g['id']}");
+$pg0 = preq($E, ['id' => $bOldG, 'one' => $g['id']]);
+ok(str_contains($pg0, 'left:18.1mm;top:134.1mm">舊資料測試乙　收</div>'), '物字軌：抬頭空白時「收」那行照舊印收件人');
+$d->exec("UPDATE donation SET title = '測試抬頭物字軌' WHERE id = {$g['id']}");
 ok(rcpt_title(['title' => null, 'name' => '甲']) === '甲' && rcpt_title(['name' => '甲']) === '甲' && rcpt_title(['title' => ' ', 'name' => '甲']) === '甲' && rcpt_title(['title' => '乙公司', 'name' => '甲']) === '乙公司', 'rcpt_title：空白／NULL／沒有欄位都回收件人');
 // 單筆輸入與批次清單
 $d->exec("INSERT INTO batch (source, track, in_date, created_by) VALUES ('個人', '食', '2026-12-01', 'ed@test')");

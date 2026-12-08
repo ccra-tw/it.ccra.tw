@@ -233,7 +233,7 @@ addEventListener('load', function () { rcOverflowCheck(); if (document.fonts && 
 <?php foreach (rcpt_row_items($r, $rowItems) as $it): ?><tr><td><?= h($it['product']) ?></td><td style="text-align:right"><?= (int)$it['qty'] ?></td><td><?= h($unitOf((string)$it['product'])) ?></td></tr><?php endforeach; ?></table>
 <?php if ($remark !== ''): /* 12/07 第八項：批次備註只在有填時印；沒填時這一行不輸出任何字元（舊收據補印逐字相同） */ ?><div class="rnote"><?= h($remark) ?></div>
 <?php endif; ?>
-<div class="mail"><?= h($r['zip'] . $r['city'] . '　' . $r['address']) ?><br><?= h($r['name']) ?>　收</div>
+<div class="mail"><?= h($r['zip'] . $r['city'] . '　' . $r['address']) ?><br><?= h(rcpt_title($r)) ?>　收</div>
 <div>勸 募 字 號：衛部救字第1141364671號<br>法人登記證書字號：登記簿第29冊第24頁第855號<br>國稅局統一編號：83867936<br>地址：234新北市永和區保生路1號20樓<br>電話：(02)8660-9995</div>
 <div style="margin-top:4mm">民國 <?= (int)$ry ?> 年 <?= (int)$rm ?> 月 <?= (int)$rd ?> 日</div>
 <div class="sign"><span>社團法人<br>中華基督教救助協會</span><span>理事長</span><img src="./stamp.php?k=chair" alt="夏忠堅"><span>秘書長</span><img src="./stamp.php?k=sg" alt="鄭夙珺"><span>承辦人</span>
@@ -248,7 +248,7 @@ addEventListener('load', function () { rcOverflowCheck(); if (document.fonts && 
 <?php if ($contents !== ''): ?><div class="f contents" style="<?= $pos('contents') ?>"><?= h($contents) ?></div><?php endif; ?>
 <div class="f" style="<?= $pos('qty') ?>"><?= (int)$r['qty'] ?></div>
 <div class="f" style="<?= $pos('addr') ?>"><?= h($r['zip'] . $r['city'] . '　' . $r['address']) ?></div>
-<div class="f" style="<?= $pos('to') ?>"><?= h($r['name']) ?>　收</div>
+<div class="f" style="<?= $pos('to') ?>"><?= h(rcpt_title($r)) ?>　收</div>
 <?php if ($letter !== ''): ?><div class="f letter" style="<?= $pos('letter') ?>"><?php foreach (preg_split('/\R/u', $letter) as $para) echo rcpt_is_blank($para) ? '<p class="blank">&nbsp;</p>' : '<p>' . h($para) . '</p>';   // 繁英姊 11/26：照輸入的樣子——按一次 Enter 換一段、空一行就印一行空白 ?></div><?php endif; ?>
 </div>
 <?php endif; endforeach; ?>
