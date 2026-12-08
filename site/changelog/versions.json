@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.14.1",
+    "date": "2026-12-08",
+    "kind": "小修",
+    "items": [
+      "資訊站介紹影片換成新版（用詞改成台灣說法、補「許願池」一段），首版紀錄裡的影片連結一併更新，舊連結已無法播放"
+    ]
+  },
+  {
     "version": "2.14.0",
     "date": "2026-12-08",
     "kind": "大修",
@@ -487,11 +495,11 @@
         "links": [
           [
             "電腦版",
-            "https://youtu.be/0mH6h4zX5E0"
+            "https://youtu.be/i5SoyPtCss8"
           ],
           [
             "手機版",
-            "https://youtu.be/J5msZk6IsDs"
+            "https://youtu.be/O0OeCMKDo5M"
           ]
         ]
       }
