@@ -89,7 +89,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $f = fn($a) => trim(str_replace(["\t", "\r", "\n"], ' ', (string)($_POST[$a][$k] ?? '')));
                         if ($f('it_name') === '') continue;
                         $al = implode("\x1F", rcpt_alias_list(str_replace("\t", ' ', (string)($_POST['it_alias'][$k] ?? ''))));
-                        $lines[] = implode("\t", [$f('it_code'), $f('it_name'), $f('it_qty') === '' ? '0' : $f('it_qty'), $f('it_unit'), $f('it_price'), $f('it_rname'), $al]);
+                        $rn = $f('it_rname'); if ($rn === $f('it_name')) $rn = '';   // 12/08 畫面預填品名；與品名相同就存空白（＝同進貨品名，日後改品名會跟著走）
+                        $lines[] = implode("\t", [$f('it_code'), $f('it_name'), $f('it_qty') === '' ? '0' : $f('it_qty'), $f('it_unit'), $f('it_price'), $rn, $al]);
                     }
                     $_POST['items'] = implode("\n", $lines);
                 }
@@ -301,7 +302,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                              'title' => rc_title_in($it['title'] ?? $old['title'])];   // 12/07 第一項：收據抬頭（空白＝沿用收件人）
                     if ($newv['name'] === '') throw new RuntimeException('收件人不能空白');
                     if ($old['receipt_no'] !== null && $newv['order_no'] !== $old['order_no'] && ($t = rcpt_order_taken($d, $newv['order_no'], $rid)) !== null) throw new RuntimeException("訂單編號 {$newv['order_no']} 已經開過收據 {$t}，同一張訂單只能有一張有效收據");
-                    if ($b['track'] === '食' && $newv['product'] !== $old['product'] && !rcpt_food_product_ok($d, $id, $newv['product'])) throw new RuntimeException("第 {$old['row_no']} 列品名「{$newv['product']}」不在這一批的進貨明細（或沒有單位），收據印不出來；請從清單選進貨明細裡的品名，或在「編輯批次資料」把這個名稱加到收據品名／別名。這次全部儲存沒有存任何一列。");
+                    if ($b['track'] === '食' && $newv['product'] !== $old['product'] && !rcpt_food_product_ok($d, $id, $newv['product'])) throw new RuntimeException("第 {$old['row_no']} 列品名「{$newv['product']}」不在這一批的進貨明細（或沒有單位），收據印不出來；請從清單選進貨明細裡的品名，或在「編輯批次資料」把這個名稱填到收據品名。這次全部儲存沒有存任何一列。");
                     $up->execute([$newv['name'], $newv['send'] ? 'true' : 'false', $newv['zip'], $newv['city'], $newv['address'], $newv['mailed_on'], $newv['order_no'], $newv['product'], $newv['qty'], $newv['tax_id'], $newv['title'], $email, $rid, $id]);
                     if (!rcpt_addr_incomplete($newv['city'], $newv['address'])) $clr->execute([RCPT_ADDR_NOTE, RCPT_ADDR_NOTE_OLD, $rid, $id]);
                     $chg = [];
@@ -337,7 +338,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          'title' => rc_title_in($_POST['title'] ?? $old['title'])];   // 12/07 第一項：收據抬頭（空白＝沿用收件人）
                 if ($newv['name'] === '') throw new RuntimeException('收件人不能空白');
                 if ($old['receipt_no'] !== null && $newv['order_no'] !== $old['order_no'] && ($t = rcpt_order_taken($d, $newv['order_no'], $rid)) !== null) throw new RuntimeException("訂單編號 {$newv['order_no']} 已經開過收據 {$t}，同一張訂單只能有一張有效收據");
-                if ($b['track'] === '食' && $newv['product'] !== $old['product'] && !rcpt_food_product_ok($d, $id, $newv['product'])) throw new RuntimeException("第 {$old['row_no']} 列品名「{$newv['product']}」不在這一批的進貨明細（或沒有單位），收據印不出來；請從清單選進貨明細裡的品名，或在「編輯批次資料」把這個名稱加到收據品名／別名。");
+                if ($b['track'] === '食' && $newv['product'] !== $old['product'] && !rcpt_food_product_ok($d, $id, $newv['product'])) throw new RuntimeException("第 {$old['row_no']} 列品名「{$newv['product']}」不在這一批的進貨明細（或沒有單位），收據印不出來；請從清單選進貨明細裡的品名，或在「編輯批次資料」把這個名稱填到收據品名。");
                 $d->prepare('UPDATE donation SET name = ?, send = ?, zip = ?, city = ?, address = ?, mailed_on = ?, order_no = ?, product = ?, qty = ?, tax_id = ?, title = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?')
                   ->execute([$newv['name'], $newv['send'] ? 'true' : 'false', $newv['zip'], $newv['city'], $newv['address'], $newv['mailed_on'], $newv['order_no'], $newv['product'], $newv['qty'], $newv['tax_id'], $newv['title'], $email, $rid, $id]);
                 if (!rcpt_addr_incomplete($newv['city'], $newv['address'])) {   // 繁英姊 11/20：地址改完整後，拿掉「自動不寄」的檢核說明（寄發由她勾選）
@@ -407,7 +408,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $old = $s0->fetch(PDO::FETCH_ASSOC);
                 if (!$old) throw new RuntimeException('找不到這一筆');
                 if ($old['void']) throw new RuntimeException('這張收據已作廢，要修改請先按「恢復」');
-                foreach ($list as $it) if (!rcpt_food_product_ok($d, $id, $it['product'])) throw new RuntimeException("品名「{$it['product']}」不在這一批的進貨明細（或沒有單位），收據印不出來；請從清單選進貨明細裡的品名，或在「編輯批次資料」把這個名稱加到收據品名／別名。");
+                foreach ($list as $it) if (!rcpt_food_product_ok($d, $id, $it['product'])) throw new RuntimeException("品名「{$it['product']}」不在這一批的進貨明細（或沒有單位），收據印不出來；請從清單選進貨明細裡的品名，或在「編輯批次資料」把這個名稱填到收據品名。");
                 $before = rcpt_items_text(rcpt_row_items($old, rcpt_items($d, [$rid])));
                 $d->prepare('DELETE FROM donation_item WHERE donation_id = ?')->execute([$rid]);
                 if (count($list) > 1) {
@@ -664,9 +665,9 @@ if ($a === 'items') $head = ['收據品項', '一張食字軌收據可以列好�
   $ro = $locked ? ' readonly' : '';
 ?>
 <label id="items_lbl">產品明細 <small class="hint" style="font-weight:500">一列一個品項；品名空白的列不會存。</small></label>
-<p class="hint">「收據品名」：收據上要印的品名，空白＝同進貨品名。「別名」：名單上的其他寫法（例如平台商品名），一行一個；名單品名等於進貨品名、收據品名或任一別名，都算對到這一項（單位照這一項）。</p>
-<div class="tbl"><table class="rows items" aria-labelledby="items_lbl"><thead><tr><th>代號</th><th>品名</th><th>數量</th><th>單位</th><th>單價</th><th>收據品名</th><th>別名（一行一個）</th></tr></thead><tbody>
-<?php foreach ($itRows as $r): ?><tr><td><input type="text" name="it_code[]" value="<?= h((string)$r[0]) ?>" aria-label="品項代號" style="width:8em"<?= $ro ?>></td><td><input type="text" name="it_name[]" value="<?= h((string)$r[1]) ?>" aria-label="品名" style="min-width:12em"<?= $ro ?>></td><td><input type="text" name="it_qty[]" value="<?= h((string)$r[2]) ?>" aria-label="數量" inputmode="decimal" style="width:5em"<?= $ro ?>></td><td><input type="text" name="it_unit[]" value="<?= h((string)$r[3]) ?>" aria-label="單位" style="width:4em"<?= $ro ?>></td><td><input type="text" name="it_price[]" value="<?= h((string)$r[4]) ?>" aria-label="單價" inputmode="decimal" style="width:6em"<?= $ro ?>></td><td><input type="text" name="it_rname[]" value="<?= h((string)$r[5]) ?>" aria-label="收據品名（空白＝同進貨品名）" placeholder="同進貨品名" style="min-width:10em"<?= $ro ?>></td><td><textarea name="it_alias[]" rows="1" aria-label="別名（一行一個）" style="min-width:14em"<?= $ro ?>><?= h((string)$r[6]) ?></textarea></td></tr>
+<p class="hint">「收據品名」：收據上要印的品名，預設與品名相同；要印不同名稱就直接改。名單品名等於進貨品名或收據品名，都算對到這一項（單位照這一項）。</p>
+<div class="tbl"><table class="rows items" aria-labelledby="items_lbl"><thead><tr><th>代號</th><th>品名</th><th>數量</th><th>單位</th><th>單價</th><th>收據品名</th></tr></thead><tbody>
+<?php foreach ($itRows as $r): ?><tr><td><input type="text" name="it_code[]" value="<?= h((string)$r[0]) ?>" aria-label="品項代號" style="width:8em"<?= $ro ?>></td><td><input type="text" name="it_name[]" value="<?= h((string)$r[1]) ?>" data-p="<?= h((string)$r[1]) ?>" aria-label="品名" style="min-width:12em" oninput="var n=this.closest('tr').querySelector('[name=&quot;it_rname[]&quot;]');if(n.value===''||n.value===this.dataset.p)n.value=this.value;this.dataset.p=this.value"<?= $ro ?>></td><td><input type="text" name="it_qty[]" value="<?= h((string)$r[2]) ?>" aria-label="數量" inputmode="decimal" style="width:5em"<?= $ro ?>></td><td><input type="text" name="it_unit[]" value="<?= h((string)$r[3]) ?>" aria-label="單位" style="width:4em"<?= $ro ?>></td><td><input type="text" name="it_price[]" value="<?= h((string)$r[4]) ?>" aria-label="單價" inputmode="decimal" style="width:6em"<?= $ro ?>></td><td><input type="text" name="it_rname[]" value="<?= h((string)($r[5] !== '' ? $r[5] : $r[1])) ?>" aria-label="收據品名" style="min-width:10em"<?= $ro ?>><input type="hidden" name="it_alias[]" value="<?= h((string)$r[6]) ?>"></td></tr>
 <?php endforeach; ?></tbody></table></div>
 <?php if (!$locked): ?><div class="actions" style="margin-top:6px"><button type="button" class="btn ghost sm" onclick="var b=document.querySelector('table.items tbody'),r=b.rows[b.rows.length-1].cloneNode(true);r.querySelectorAll('input,textarea').forEach(function(i){i.value=''});b.appendChild(r);r.querySelector('input').focus()">＋ 加一列</button></div><?php endif; ?>
 <script>(function(){var i=document.getElementById('in_date'),o=document.getElementById('in_date_roc');if(!i||!o)return;i.addEventListener('change',function(){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(i.value);o.textContent=m?'民國 '+(m[1]-1911)+'/'+m[2]+'/'+m[3]:'點右邊日曆選日期';});})();</script>
@@ -772,7 +773,7 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <div><label for="s_zip">郵遞區號</label><input type="text" id="s_zip" name="zip" value="<?= $ov('zip') ?>" inputmode="numeric" maxlength="6"></div>
 <div><label for="s_city">縣市區</label><input type="text" id="s_city" name="city" value="<?= $ov('city') ?>" placeholder="例：新北市永和區"></div>
 <div><label for="s_address">地址</label><input type="text" id="s_address" name="address" value="<?= $ov('address') ?>" placeholder="例：保生路1號20樓"></div>
-<div><label for="s_product">品名<?= $b['track'] === '食' ? '（進貨明細的品名、收據品名或別名）' : '' ?></label><input type="text" id="s_product" name="product" value="<?= $ov('product') ?>" list="s_products"><datalist id="s_products"><?php foreach ($items as $it): ?><option value="<?= h(rcpt_receipt_name($it)) ?>"><?php endforeach; ?></datalist></div>
+<div><label for="s_product">品名<?= $b['track'] === '食' ? '（進貨明細的品名或收據品名）' : '' ?></label><input type="text" id="s_product" name="product" value="<?= $ov('product') ?>" list="s_products"><datalist id="s_products"><?php foreach ($items as $it): ?><option value="<?= h(rcpt_receipt_name($it)) ?>"><?php endforeach; ?></datalist></div>
 <div><label for="s_qty">數量（份）*</label><input type="text" id="s_qty" name="qty" value="<?= $ov('qty', '1') ?>" inputmode="numeric" pattern="[1-9１-９][0-9０-９]{0,4}" title="請填 1～99999 的正整數，不能以 0 開頭，例如 1、2" required></div>
 <div><label for="s_order">訂單編號（沒有可空白）</label><input type="text" id="s_order" name="order_no" value="<?= $ov('order_no') ?>"></div>
 <div><label for="s_tax">統一編號（公司行號，沒有可空白）</label><input type="text" id="s_tax" name="tax_id" value="<?= $ov('tax_id') ?>" inputmode="numeric" placeholder="8 位數字"></div>
@@ -790,8 +791,8 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <?php endforeach; ?></table></div>
 <?php if ($pNeed): ?><form method="post" action="./?a=batch&amp;id=<?= $id ?>" onsubmit="return confirm('把清單上對得到的品名，全部換成上表右邊的收據品名？只改這一批（還沒配號），會留下修改紀錄。')">
 <input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="do" value="bulk_rename">
-<div class="actions"><button type="submit">一鍵更新品名</button><span class="hint">只限還沒配號的批次；對不到的品名不會動，請在「編輯批次資料」把它加到收據品名或別名。</span></div></form>
-<?php else: ?><p class="hint">對得到的品名都已經是收據品名。<?= array_filter($psum, fn($q) => $q['to'] === null) ? '對不到的品名，請在「編輯批次資料」的產品明細把它加到收據品名或別名。' : '' ?></p><?php endif; ?>
+<div class="actions"><button type="submit">一鍵更新品名</button><span class="hint">只限還沒配號的批次；對不到的品名不會動，請在「編輯批次資料」把它填到收據品名。</span></div></form>
+<?php else: ?><p class="hint">對得到的品名都已經是收據品名。<?= array_filter($psum, fn($q) => $q['to'] === null) ? '對不到的品名，請在「編輯批次資料」的產品明細把它填到收據品名。' : '' ?></p><?php endif; ?>
 </section>
 <?php endif; ?>
 <section class="panel"><h2>匯入名單 <small>.xlsx；平台原始檔或「地址整理」後的檔都可以。</small></h2>
@@ -913,7 +914,7 @@ $shown = array_slice($shown, ($pg - 1) * RCPT_PAGE, RCPT_PAGE);
 <form method="post" action="./?a=items&amp;id=<?= $id ?>&amp;rid=<?= $rid ?>">
 <input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="do" value="items_save"><input type="hidden" name="rid" value="<?= $rid ?>">
 <datalist id="it_products"><?php foreach ($bItems as $it): ?><option value="<?= h(rcpt_receipt_name($it)) ?>"><?php endforeach; ?></datalist>
-<div class="tbl"><table class="rows"><tr class="hd"><th>#</th><th>品名（進貨明細的品名、收據品名或別名）</th><th class="n">數量</th><th>單位</th><th></th></tr>
+<div class="tbl"><table class="rows"><tr class="hd"><th>#</th><th>品名（進貨明細的品名或收據品名）</th><th class="n">數量</th><th>單位</th><th></th></tr>
 <?php foreach ($cur as $i => $it): ?>
 <tr><td data-l="#"><?= $i + 1 ?></td><td data-l="品名"><input type="text" name="product[]" value="<?= h($it['product']) ?>" list="it_products" style="width:16em" aria-label="第 <?= $i + 1 ?> 項品名"></td>
 <td data-l="數量" class="n"><input type="text" name="qty[]" value="<?= h($it['qty']) ?>" inputmode="numeric" style="width:6em" aria-label="第 <?= $i + 1 ?> 項數量"></td>

@@ -209,7 +209,13 @@ $o = $save('收據米');
 ok(str_contains($o, '同時對到兩個進貨品項') && $d->query("SELECT alias FROM batch_item WHERE batch_id = $bA AND name = '進貨油'")->fetchColumn() === '', '別名和另一項的收據品名相同 → 擋下、明細不變');
 ok(str_contains($o, 'name="it_alias[]"') && str_contains($o, '平台米A' . "\n" . '平台米B') && str_contains($o, 'value="收據米"'), '被擋時表格保留剛填的收據品名與別名');
 $fe = req($E, ['a' => 'edit', 'id' => $bA]);
-ok(str_contains($fe, '<th>收據品名</th>') && str_contains($fe, 'name="it_rname[]" value="收據米"') && str_contains($fe, "平台米A\n平台米B</textarea>"), '編輯頁帶回收據品名與別名');
+ok(str_contains($fe, '<th>收據品名</th>') && str_contains($fe, 'name="it_rname[]" value="收據米"') && str_contains($fe, 'name="it_alias[]" value="平台米A' . "\n" . '平台米B"') && !str_contains($fe, '別名（一行一個）') && !str_contains($fe, '<textarea name="it_alias[]"'), '編輯頁帶回收據品名；別名改隱藏欄位、值保留（業務單位 12/08：別名隱藏）');
+ok(str_contains($fe, 'name="it_rname[]" value="進貨油"'), '收據品名空白的列，畫面直接帶入品名文字（業務單位 12/08）');
+$save2 = req($E, ['a' => 'edit', 'id' => $bA], 'POST', ['csrf' => $csrf($E), 'do' => 'save_batch', 'source' => $srcF, 'in_date' => '115/12/02',
+    'it_code' => ['R01', 'R02'], 'it_name' => ['進貨米', '進貨油'], 'it_qty' => ['10', '5'], 'it_unit' => ['包', '瓶'], 'it_price' => ['', ''],
+    'it_rname' => ['收據米', '進貨油'], 'it_alias' => ["平台米A\r\n平台米B", '']]);
+ok($d->query("SELECT receipt_name FROM batch_item WHERE batch_id = $bA AND name = '進貨油'")->fetchColumn() === '', '收據品名與品名相同時存成空白（＝同進貨品名）');
+ok($d->query("SELECT alias FROM batch_item WHERE batch_id = $bA AND name = '進貨米'")->fetchColumn() === "平台米A\n平台米B", '隱藏的別名經儲存後仍保留');
 // 名單品名用別名 → 不再出現「不在進貨明細」，配號、列印單位都對
 $ins = $d->prepare("INSERT INTO donation (batch_id, row_no, name, zip, city, address, product, qty, send) VALUES (?,?,?,?,?,?,?,?,true)");
 foreach ([[1, '別名測試甲', '平台米A'], [2, '別名測試乙', '收據米'], [3, '別名測試丙', '進貨米'], [4, '別名測試丁', '平台不認得的米'], [5, '別名測試戊', '平台米B']] as [$rn, $nm, $pd])
