@@ -37,6 +37,13 @@ p2 = os.path.join(d, 'family.xlsx'); wb.save(p2)
 r = run(p2)
 ok(r['mapping'].get('order_no') == '平台訂單編號' and r['mapping'].get('raw_addr') == '地址', '家庭雲端欄名對得到')
 ok(r['rows'][0]['send'] is None, '沒有收據欄時回 None（交檢核畫面決定）')
+# 12/08 業務單位：企業團體名單的品項欄標題是「捐贈品項」，原本對不到 → 品名全空
+wb = Workbook(); ws = wb.active; ws.title = '工作表1'
+ws.append(['收件人', '地址', '數量', '捐贈品項'])
+ws.append(['丙測試', '臺北市中正區測試路3號', 1, '測試民生包'])
+p3 = os.path.join(d, 'corp.xlsx'); wb.save(p3)
+r = run(p3)
+ok(r['mapping'].get('product') == '捐贈品項' and r['rows'][0]['product'] == '測試民生包', '品項欄標題「捐贈品項」對得到，品名不再是空白')
 # ③ 對不到必要欄位
 wb = Workbook(); ws = wb.active; ws.append(['甲', '乙']); ws.append(['1', '2'])
 p3 = os.path.join(d, 'bad.xlsx'); wb.save(p3)
