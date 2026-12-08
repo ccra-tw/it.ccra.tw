@@ -8,5 +8,6 @@ const IT_STAFF = [
     'sarahshih@ccra.org.tw'            => '施懿芸',   // Sara
     'jack@ccra.org.tw'                 => '江桓',     // Jack
     'ituncle@ccra.org.tw'              => 'IT 大蘇',
+    'marcus.yu@ccra.org.tw'            => '系統工程師', // 2026-12-08 熊哥同意加入戰情室；公開程式庫只放職稱不放姓名
 ];
 function is_it_staff($email) { return isset(IT_STAFF[strtolower($email)]); }

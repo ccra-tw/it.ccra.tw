@@ -1,7 +1,7 @@
 // 頁首右上角顯示登入身分，點了到 M365「我的帳戶」（熊哥 2026-10-04）。
 // 身分來自 Cloudflare Access 的 get-identity（已登入才進得來這個站，所以一定拿得到）。
 // 資訊部帳號另外多一顆「戰情室」（名單與 lib/itstaff.php 一致；頁面本身另有伺服器端檢查，這裡只是顯示捷徑）
-var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irenek@ccra.org.tw', 'sarahshih@ccra.org.tw', 'jack@ccra.org.tw', 'ituncle@ccra.org.tw'];
+var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irenek@ccra.org.tw', 'sarahshih@ccra.org.tw', 'jack@ccra.org.tw', 'ituncle@ccra.org.tw', 'marcus.yu@ccra.org.tw'];
 (function () {
   var wrap = document.querySelector('.bar .wrap');
   if (!wrap) return;
