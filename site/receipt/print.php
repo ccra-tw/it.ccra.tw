@@ -75,9 +75,13 @@ if ($go && $rows && $role === 'edit') {
     }
 }
 $date = rcpt_date_to_roc($b['in_date']);
-$units = [];
-foreach ($d->query('SELECT name, unit FROM batch_item WHERE batch_id = ' . $id)->fetchAll(PDO::FETCH_ASSOC) as $it) $units[$it['name']] = $it['unit'];
+$itemMap = rcpt_item_map(rcpt_batch_items($d, $id));   // 12/07 第六項：單位用共用的品名比對（進貨品名、收據品名、別名）
+$unitOf = fn(string $p) => (string)(rcpt_match_item($itemMap, $p)['unit'] ?? '');
 $rowItems = $b['track'] === '食' ? rcpt_items($d, array_column($rows, 'id')) : [];   // 繁英姊 11/25：一張收據列多個品項
+// 12/07 第八項：版型三加了備註後，一張 A4（overflow:hidden）可能放不下 → 預覽先依估計警示；頁面腳本再依實際版面高度檢查
+$remark = $b['track'] === '食' ? rcpt_remark($b) : '';   // 收據備註存在批次（同一批全部一樣），只印在食字軌
+$ovf = [];
+if ($b['track'] === '食') foreach ($rows as $r) if (rcpt_food_overflow(rcpt_row_items($r, $rowItems), $remark)) $ovf[] = (string)$r['receipt_no'];
 [$ry, $rm, $rd] = explode('/', $date);
 $handlerStamp = is_file(STATE_DIR . '/receipt-stamps/handler-' . $b['handler'] . '.png') ? 'handler-' . $b['handler'] : '';
 $contents = trim($b['contents']);
@@ -132,6 +136,8 @@ body{margin:0;font-family:"Microsoft JhengHei","微軟正黑體","Noto Sans TC",
 .food .sign{display:flex;align-items:center;gap:6mm;margin-top:6mm}
 .food .sign img{height:16mm}
 .food .note{font-size:9.5pt;margin-top:6mm}
+.food .rnote{white-space:pre-wrap;margin:-3mm 0 6mm}   /* 12/07 第八項：版型三備註，照輸入換行 */
+@media screen{.page.ovf{outline:3px solid #c81e27;outline-offset:2px}}
 @media print{.screen-only{display:none!important}}
 </style>
 </head>
@@ -149,6 +155,8 @@ body{margin:0;font-family:"Microsoft JhengHei","微軟正黑體","Noto Sans TC",
   <div class="chips"><a class="btn ghost sm" href="./?a=batch&id=<?= $id ?>">← 回批次</a></div>
 </div>
 <?php if ($b['track'] === '食'): ?><div class="alert ok">食字軌：整張印在白紙上（含協會 Logo 與印章），不需預印紙。</div><?php endif; ?>
+<?php if ($ovf): ?><div class="alert warn" role="alert">有 <?= count($ovf) ?> 張收據的品項加備註估計超過一張 A4，超出的部分印不出來（<?= h(implode('、', array_slice($ovf, 0, 10))) ?><?= count($ovf) > 10 ? '…' : '' ?>）。請縮短備註或減少品項後再印。</div><?php endif; ?>
+<div class="alert warn" role="alert" id="ovfLive" hidden></div>
 <section class="panel ctl"><h2>列印設定</h2>
 <form method="get" onsubmit="rcPrintBusy(event)" oninput="if (['part','scope','from','to'].indexOf(event.target.name) >= 0) { var c = this.querySelector('[name=chunk]'); if (c) c.value = 1; }">
 <input type="hidden" name="id" value="<?= $id ?>"><?php if ($chunks > 1): /* 份別、範圍、流水號一改就回第 1 段（大沈 d836044） */ ?><input type="hidden" name="chunk" value="<?= $chunk ?>"><?php endif; ?><?php if ($one): ?><input type="hidden" name="one" value="<?= $one ?>"><?php endif; ?>
@@ -198,6 +206,19 @@ document.addEventListener('submit', function (e) {
   if (d.showModal) d.showModal();
 });
 addEventListener('pageshow', function () { var d = document.getElementById('rcBusy'); if (d && d.open) d.close(); });
+// 12/07 第八項：每張收據固定一頁 A4、超出會被切掉——依實際版面高度檢查，超出的在預覽標紅框並列出編號
+function rcOverflowCheck() {
+  var bad = [];
+  document.querySelectorAll('.page.food').forEach(function (p) {
+    var over = p.scrollHeight > p.clientHeight + 2;
+    p.classList.toggle('ovf', over);
+    if (over) { var n = p.querySelector('.no'); bad.push(n ? n.textContent.replace(/^編號：/, '') : '?'); }
+  });
+  var box = document.getElementById('ovfLive'); if (!box) return;
+  box.hidden = !bad.length;
+  box.textContent = bad.length ? '依實際版面檢查：' + bad.length + ' 張收據超過一張 A4，超出的部分不會印出來（預覽紅框；' + bad.slice(0, 10).join('、') + (bad.length > 10 ? '…' : '') + '）。請縮短備註或減少品項。' : '';
+}
+addEventListener('load', function () { rcOverflowCheck(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(rcOverflowCheck); });
 </script>
 <?php foreach ($rows as $r): if ($b['track'] === '食'): ?>
 <div class="page food">
@@ -206,10 +227,12 @@ addEventListener('pageshow', function () { var d = document.getElementById('rcBu
 <img class="seal" src="./stamp.php?k=seal" alt=""></div>
 <div class="no">編號：<?= h($r['receipt_no']) ?></div>
 <h2>物資捐贈收據</h2>
-<div>茲收到 <b><?= h($r['name']) ?></b><?php if ($r['tax_id'] !== ''): ?>　統編 <?= h($r['tax_id']) ?><?php endif; ?></div>
+<div>茲收到 <b><?= h(rcpt_title($r)) ?></b><?php if ($r['tax_id'] !== ''): ?>　統編 <?= h($r['tax_id']) ?><?php endif; ?></div>
 <div style="text-align:right">捐贈物資，明細如下：</div>
 <table><tr><th>品名</th><th style="width:22mm">數量</th><th style="width:18mm">單位</th></tr>
-<?php foreach (rcpt_row_items($r, $rowItems) as $it): ?><tr><td><?= h($it['product']) ?></td><td style="text-align:right"><?= (int)$it['qty'] ?></td><td><?= h($units[$it['product']] ?? '') ?></td></tr><?php endforeach; ?></table>
+<?php foreach (rcpt_row_items($r, $rowItems) as $it): ?><tr><td><?= h($it['product']) ?></td><td style="text-align:right"><?= (int)$it['qty'] ?></td><td><?= h($unitOf((string)$it['product'])) ?></td></tr><?php endforeach; ?></table>
+<?php if ($remark !== ''): /* 12/07 第八項：批次備註只在有填時印；沒填時這一行不輸出任何字元（舊收據補印逐字相同） */ ?><div class="rnote"><?= h($remark) ?></div>
+<?php endif; ?>
 <div class="mail"><?= h($r['zip'] . $r['city'] . '　' . $r['address']) ?><br><?= h($r['name']) ?>　收</div>
 <div>勸 募 字 號：衛部救字第1141364671號<br>法人登記證書字號：登記簿第29冊第24頁第855號<br>國稅局統一編號：83867936<br>地址：234新北市永和區保生路1號20樓<br>電話：(02)8660-9995</div>
 <div style="margin-top:4mm">民國 <?= (int)$ry ?> 年 <?= (int)$rm ?> 月 <?= (int)$rd ?> 日</div>
@@ -221,7 +244,7 @@ addEventListener('pageshow', function () { var d = document.getElementById('rcBu
 <div class="page">
 <div class="f" style="<?= $pos('no') ?>"><?= h($r['receipt_no']) ?></div>
 <div class="f" style="<?= $pos('date') ?>"><?= h($date) ?></div>
-<div class="f" style="<?= $pos('name') ?>"><?= h($r['name']) ?></div>
+<div class="f" style="<?= $pos('name') ?>"><?= h(rcpt_title($r)) ?></div>
 <?php if ($contents !== ''): ?><div class="f contents" style="<?= $pos('contents') ?>"><?= h($contents) ?></div><?php endif; ?>
 <div class="f" style="<?= $pos('qty') ?>"><?= (int)$r['qty'] ?></div>
 <div class="f" style="<?= $pos('addr') ?>"><?= h($r['zip'] . $r['city'] . '　' . $r['address']) ?></div>

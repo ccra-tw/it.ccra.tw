@@ -10,7 +10,16 @@ require_once __DIR__ . '/db.php';
 const RCPT_TRACKS = ['物', '食'];
 const RCPT_SOURCES = ['ibon' => '物', 'i預購' => '物', '家庭雲端' => '食', '個人' => '食', '企業團體' => '食'];
 const RCPT_ROLES = ['edit', 'view'];
-const RCPT_PAGE = 200;   // 11/24 繁英姊：批次明細每頁筆數（5,089 筆一次畫出太慢）
+const RCPT_PAGE = 200;
+// 後來加的欄位 [表, 欄, 型別]（rcpt_db() 缺的才 ALTER；只加不刪、不搬資料）
+//   mailed_on：寄出日期（業務單位 11/12）；title／remark／receipt_name／alias：12/07 第一階段（說明見 rcpt_db）
+const RCPT_ADD_COLUMNS = [
+    ['donation', 'mailed_on', 'date'],
+    ['donation', 'title', 'text'],
+    ['batch', 'remark', 'text'],
+    ['batch_item', 'receipt_name', "text NOT NULL DEFAULT ''"],
+    ['batch_item', 'alias', "text NOT NULL DEFAULT ''"],
+];   // 11/24 繁英姊：批次明細每頁筆數（5,089 筆一次畫出太慢）
 
 function rcpt_db(): PDO {
     $d = itdb('receipt');
@@ -46,7 +55,6 @@ CREATE TABLE IF NOT EXISTS donation (
   updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (batch_id, row_no));
 CREATE INDEX IF NOT EXISTS donation_order_no ON donation (order_no) WHERE order_no <> '';
-ALTER TABLE donation ADD COLUMN IF NOT EXISTS mailed_on date;
 -- 大沈 R-itsu-1112-01 P1：同一訂單編號只能有一張有效收據（已配號、未作廢），由資料庫擋，跨批次、跨字軌與日期都有效
 CREATE UNIQUE INDEX IF NOT EXISTS donation_order_issued ON donation (order_no) WHERE receipt_no IS NOT NULL AND NOT void AND order_no <> '';   -- 寄出日期（業務單位 11/12：要記錄哪一天寄出收據）
 CREATE TABLE IF NOT EXISTS print_log (
@@ -75,7 +83,18 @@ CREATE TABLE IF NOT EXISTS option_item (
   active boolean NOT NULL DEFAULT true, sort int NOT NULL DEFAULT 0,
   updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (kind, code));
+-- 2026-12-07 收據調整第一階段（業務單位 12/07 需求，主任同意）。只加可為空／有預設值的欄位，不搬資料、不改舊值：
+--   donation.title：收據抬頭。NULL 或空白＝沿用 name（舊資料補印與改版前逐字相同）
+--   batch.remark：收據備註（版型三；業務單位 12/07 確認「同一批全部一樣」，存在批次）。只印在食字軌、品項表格之後；NULL 或空白＝不印
+--   batch_item.receipt_name：收據品名（空白＝同進貨品名）；batch_item.alias：別名（平台商品名，一行一個）
+--   （欄位清單在 RCPT_ADD_COLUMNS，缺的才 ALTER，見下方）
 SQL);
+    // 新增欄位：先查 information_schema，缺的才 ALTER TABLE。
+    // ALTER TABLE … ADD COLUMN IF NOT EXISTS 即使欄位已經在，也要先拿到整張表的 ACCESS EXCLUSIVE 鎖；這段每個請求連線都會跑，
+    // 遇到別的連線正持有批次列鎖（配號、匯入、修改中）就會卡住或逾時，排隊中的鎖還會擋住其他所有讀取（12/07 伺服器測試抓到）。
+    $have = array_fill_keys($d->query("SELECT table_name || '.' || column_name FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name IN ('donation', 'batch', 'batch_item')")->fetchAll(PDO::FETCH_COLUMN), true);
+    foreach (RCPT_ADD_COLUMNS as [$t, $c, $def]) if (!isset($have["$t.$c"])) $d->exec("ALTER TABLE $t ADD COLUMN IF NOT EXISTS $c $def");
     // 第一次建表時把原本寫在程式裡的值放進去，只做一次（之後改名、停用都不會被補回來）
     if (!$d->query("SELECT 1 FROM settings WHERE k = 'opt_seeded'")->fetchColumn()) {
         $d->beginTransaction();
@@ -284,18 +303,157 @@ function rcpt_max_seq(PDO $d, string $track, string $date): int {
 // 不替使用者猜品名：缺的就擋下，請補名單重匯（大沈 R-itsu-1112-01：缺商品資料仍可配號、印出空白明細）
 function rcpt_food_missing(PDO $d, int $batchId): array {
     // 繁英姊 11/25：有品項明細的列逐項檢查；作廢的收據不印，不擋
-    $s = $d->prepare("SELECT dn.row_no, x.product, bi.unit FROM donation dn
+    // 12/07 第六項：品名比對改用共用的 rcpt_match_item()（進貨品名、收據品名、別名都算對到）
+    $map = rcpt_item_map(rcpt_batch_items($d, $batchId));
+    $s = $d->prepare("SELECT dn.row_no, x.product FROM donation dn
         CROSS JOIN LATERAL (SELECT di.product, di.sort FROM donation_item di WHERE di.donation_id = dn.id
                             UNION ALL SELECT dn.product, 0 WHERE NOT EXISTS (SELECT 1 FROM donation_item di2 WHERE di2.donation_id = dn.id)) x
-        LEFT JOIN batch_item bi ON bi.batch_id = dn.batch_id AND bi.name = x.product
         WHERE dn.batch_id = ? AND NOT dn.void ORDER BY dn.row_no, x.sort");
     $s->execute([$batchId]);
     $out = [];
     foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $r) {
         if (trim((string)$r['product']) === '') $out[] = [(int)$r['row_no'], '缺品名'];
-        elseif (trim((string)$r['unit']) === '') $out[] = [(int)$r['row_no'], '品名「' . $r['product'] . '」不在進貨明細，對不到單位'];
+        elseif (trim((string)(rcpt_match_item($map, (string)$r['product'])['unit'] ?? '')) === '') $out[] = [(int)$r['row_no'], '品名「' . $r['product'] . '」不在進貨明細，對不到單位'];
     }
     return $out;
+}
+
+// ── 品名比對（2026-12-07 第六項「進貨品名與收據品名可以不同」）──
+// 清單上的品名對到哪一個進貨明細（batch_item），一律用這一組函式：配號檢查、單列／全部儲存／品項頁驗證、列印查單位、品項頁單位、一鍵更新品名。
+// 對得到的名稱：進貨品名 name、收據品名 receipt_name、別名 alias（一行一個，通常是平台商品名）；前後空白不計。
+// 優先順序：進貨品名最先（同名多筆時後面的蓋前面，和改版前列印查單位的結果相同，舊收據補印不變）；
+// 收據品名與別名只補「還沒被進貨品名用掉」的名稱，同名時先出現的進貨明細優先（存檔時另擋重複，見 rcpt_item_conflicts）。
+function rcpt_batch_items(PDO $d, int $batchId): array {
+    $s = $d->prepare('SELECT * FROM batch_item WHERE batch_id = ? ORDER BY id');
+    $s->execute([$batchId]);
+    return $s->fetchAll(PDO::FETCH_ASSOC);
+}
+/** 別名欄（一行一個）→ 去空白、去重複的清單 */
+function rcpt_alias_list(string $alias): array {
+    $out = [];
+    foreach (preg_split('/\R/u', $alias) as $a) { $a = trim($a); if ($a !== '' && !in_array($a, $out, true)) $out[] = $a; }
+    return $out;
+}
+/** 一個進貨明細的「其他名稱」（收據品名＋別名），不含進貨品名本身 */
+function rcpt_item_extra_names(array $it): array {
+    $out = rcpt_alias_list((string)($it['alias'] ?? ''));
+    $rn = trim((string)($it['receipt_name'] ?? ''));
+    if ($rn !== '' && !in_array($rn, $out, true)) array_unshift($out, $rn);
+    return $out;
+}
+/** 名稱 => 進貨明細列 的對照表 */
+function rcpt_item_map(array $batchItems): array {
+    $m = [];
+    foreach ($batchItems as $it) { $k = trim((string)$it['name']); if ($k !== '') $m[$k] = $it; }
+    foreach ($batchItems as $it) foreach (rcpt_item_extra_names($it) as $k) if (!isset($m[$k])) $m[$k] = $it;
+    return $m;
+}
+/** 清單上的品名 → 對到的進貨明細列；對不到回 null */
+function rcpt_match_item(array $map, string $product): ?array {
+    $k = trim($product);
+    return $k === '' ? null : ($map[$k] ?? null);
+}
+/** 進貨明細要印在收據上的品名：有填收據品名用它，沒有就是進貨品名 */
+function rcpt_receipt_name(array $it): string {
+    $r = trim((string)($it['receipt_name'] ?? ''));
+    return $r !== '' ? $r : (string)$it['name'];
+}
+/** 存檔前檢查：某一項的收據品名／別名和另一項的任何名稱相同 → 會對到兩個進貨明細（單位可能錯）。回傳重複的名稱 */
+function rcpt_item_conflicts(array $batchItems): array {
+    $bad = [];
+    foreach ($batchItems as $i => $it) {
+        foreach (rcpt_item_extra_names($it) as $k) {
+            foreach ($batchItems as $j => $ot) {
+                if ($i === $j) continue;
+                if ($k === trim((string)$ot['name']) || in_array($k, rcpt_item_extra_names($ot), true)) { $bad[$k] = true; break; }
+            }
+        }
+    }
+    return array_keys($bad);
+}
+
+// 第七項：未配號批次清單上「品名 → 收據品名」的對照（給批次頁的「一鍵更新品名」區塊）。
+// 回傳每個不同的品名：['product', 'n'（幾列）, 'to'（要換成的收據品名；對不到為 null）]
+function rcpt_product_summary(PDO $d, int $batchId): array {
+    $map = rcpt_item_map(rcpt_batch_items($d, $batchId));
+    $s = $d->prepare("SELECT x.product, count(DISTINCT dn.id) n FROM donation dn
+        CROSS JOIN LATERAL (SELECT di.product FROM donation_item di WHERE di.donation_id = dn.id
+                            UNION ALL SELECT dn.product WHERE NOT EXISTS (SELECT 1 FROM donation_item di2 WHERE di2.donation_id = dn.id)) x
+        WHERE dn.batch_id = ? AND NOT dn.void GROUP BY x.product ORDER BY x.product");
+    $s->execute([$batchId]);
+    $out = [];
+    foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $it = rcpt_match_item($map, (string)$r['product']);
+        $out[] = ['product' => (string)$r['product'], 'n' => (int)$r['n'], 'to' => $it ? rcpt_receipt_name($it) : null];
+    }
+    return $out;
+}
+
+// 第七項：一鍵把整批清單上的品名換成對到的收據品名（含多品項明細）。
+// 只限未配號批次，而且整批不能有任何一張收據編號（有就整個拒絕、什麼都不改）；同一交易、持批次列鎖（與配號同一把）。
+// 回傳 ['rows' => 改了幾張收據（列）, 'items' => 改了幾個品項, 'pairs' => ["舊 → 新" => 品項次數]]
+function rcpt_bulk_rename(PDO $d, int $batchId, string $who): array {
+    $d->beginTransaction();
+    try {
+        $s0 = $d->prepare('SELECT * FROM batch WHERE id = ? FOR UPDATE'); $s0->execute([$batchId]);
+        $b = $s0->fetch(PDO::FETCH_ASSOC);
+        if (!$b) throw new RuntimeException('找不到批次');
+        $c = $d->prepare('SELECT count(*) FROM donation WHERE batch_id = ? AND receipt_no IS NOT NULL'); $c->execute([$batchId]);
+        $issued = (int)$c->fetchColumn();
+        if ($b['status'] !== 'draft' || $issued > 0) throw new RuntimeException('這一批已經有 ' . $issued . ' 張收據編號，不能一鍵更新品名（已開的收據要逐筆修改，才會留下改前改後紀錄）。這次沒有改任何一列。');
+        if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品名，這一批不需要更新品名');
+        $map = rcpt_item_map(rcpt_batch_items($d, $batchId));
+        $rows = $d->prepare('SELECT id, product, EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = donation.id) AS has_items FROM donation WHERE batch_id = ? ORDER BY row_no FOR UPDATE'); $rows->execute([$batchId]);
+        $its = $d->prepare('SELECT di.id, di.donation_id, di.product FROM donation_item di JOIN donation dn ON dn.id = di.donation_id WHERE dn.batch_id = ? ORDER BY di.id FOR UPDATE OF di'); $its->execute([$batchId]);
+        $upD = $d->prepare('UPDATE donation SET product = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?');
+        $upI = $d->prepare('UPDATE donation_item SET product = ? WHERE id = ?');
+        // 審查 2f21ea0：列數與品名對照分開算——列數＝有改到的不同收據（donation.id），對照＝每一個品項各記一次「舊 → 新」。
+        // 多品項收據的 donation.product 只是第一項的鏡像（照樣同步更新），不重複計入對照；單品項收據（沒有明細列）才用 donation.product 計。
+        $changed = []; $pairs = []; $nItems = 0;
+        $note = function (string $from, string $to) use (&$pairs, &$nItems) { $k = $from . ' → ' . $to; $pairs[$k] = ($pairs[$k] ?? 0) + 1; $nItems++; };
+        foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $it = rcpt_match_item($map, (string)$r['product']);
+            if (!$it || ($to = rcpt_receipt_name($it)) === $r['product']) continue;
+            $upD->execute([$to, $who, (int)$r['id'], $batchId]);
+            $changed[(int)$r['id']] = true;
+            if (!$r['has_items']) $note((string)$r['product'], $to);
+        }
+        foreach ($its->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $it = rcpt_match_item($map, (string)$r['product']);
+            if (!$it || ($to = rcpt_receipt_name($it)) === $r['product']) continue;
+            $upI->execute([$to, (int)$r['id']]);
+            $changed[(int)$r['donation_id']] = true;
+            $note((string)$r['product'], $to);
+        }
+        $n = count($changed);
+        ksort($pairs, SORT_STRING);
+        rcpt_audit($d, $who, 'bulk_rename', $batchId, $n ? '一鍵更新品名，共 ' . $n . ' 列（' . $nItems . ' 個品項）：' . implode('；', array_map(fn($k, $v) => "$k ×$v", array_keys($pairs), $pairs)) : '一鍵更新品名：沒有需要更新的列');
+        $d->commit();
+        return ['rows' => $n, 'items' => $nItems, 'pairs' => $pairs];
+    } catch (Throwable $e) {
+        if ($d->inTransaction()) $d->rollBack();
+        throw $e;
+    }
+}
+
+// 第一項：收據抬頭。抬頭空白（含舊資料的 NULL）時沿用收件人 name——已開立收據補印與改版前逐字相同
+function rcpt_title(array $row): string {
+    $t = (string)($row['title'] ?? '');
+    return rcpt_is_blank($t) ? (string)$row['name'] : $t;
+}
+// 第八項：收據備註（版型三：食字軌、品項表格之後）。傳入批次列（batch.remark，同一批全部一樣）；空白回 ''＝不印
+function rcpt_remark(array $batch): string {
+    $t = str_replace("\r\n", "\n", (string)($batch['remark'] ?? ''));
+    return rcpt_is_blank($t) ? '' : trim($t, "\n");
+}
+// 第八項：食字軌一張 A4（overflow:hidden）放不放得下的估計，給列印預覽先警示（頁面腳本另以實際版面高度再檢查一次）。
+// 依 print.php 食字軌版面估：固定內容約 184mm，可用約 85mm；品項每列約 3.2mm＋每行 6.2mm（品名欄一行約 34 個中文字）；
+// 備註上方 3mm＋每行 6.2mm（一行約 45 個中文字）
+function rcpt_food_overflow(array $items, string $remark): bool {
+    $mm = 0.0;
+    foreach ($items as $it) $mm += 3.2 + 6.2 * max(1, (int)ceil(mb_strwidth((string)$it['product'], 'UTF-8') / 68));
+    if (!rcpt_is_blank($remark)) { $mm += 3; foreach (preg_split('/\R/u', $remark) as $ln) $mm += 6.2 * max(1, (int)ceil(mb_strwidth($ln, 'UTF-8') / 90)); }
+    return $mm > 85;
 }
 
 // 繁英姊 11/25：一張收據的品項明細。回傳 donation_id => [['product' => , 'qty' => ], ...]，只含有明細列的收據
@@ -326,16 +484,15 @@ function rcpt_qty(string $s): int {
 
 // 大沈審 4c2dfc0：食字軌單列改品名時，在同一交易驗證品名對得到有單位的進貨明細（對不到會讓補印 409）
 function rcpt_food_product_ok(PDO $d, int $batchId, string $product): bool {
+    // 12/07 第六項：改用共用的品名比對（進貨品名、收據品名、別名）
     if (trim($product) === '') return false;
-    $s = $d->prepare("SELECT 1 FROM batch_item WHERE batch_id = ? AND name = ? AND trim(unit) <> '' LIMIT 1");
-    $s->execute([$batchId, $product]);
-    return (bool)$s->fetchColumn();
+    return trim((string)(rcpt_match_item(rcpt_item_map(rcpt_batch_items($d, $batchId)), $product)['unit'] ?? '')) !== '';
 }
 
 function rcpt_food_missing_text(array $miss): string {
     $parts = array_map(fn($m) => "第 {$m[0]} 列{$m[1]}", array_slice($miss, 0, 5));
     return '食字軌收據要印品名與單位，有 ' . count($miss) . ' 列不完整（' . implode('；', $parts) . (count($miss) > 5 ? '…' : '')
-         . '）。請在名單補上「商品名稱」欄（品名要和進貨明細相同），或補齊進貨明細的品名與單位，再重新匯入';
+         . '）。請在名單補上「商品名稱」欄（品名要和進貨明細的品名、收據品名或別名相同），或在「編輯批次資料」的產品明細補上單位、收據品名或別名';
 }
 
 function rcpt_assign(PDO $d, int $batchId, string $who): array {
