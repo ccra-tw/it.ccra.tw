@@ -413,11 +413,14 @@ function rcpt_bulk_fill(PDO $d, int $batchId, int $itemId, string $mode, string 
         $issued = (int)$c->fetchColumn();
         if ($b['status'] !== 'draft' || $issued > 0) throw new RuntimeException('這一批已經有 ' . $issued . ' 張收據編號，不能整批填品名（已開的收據要逐筆修改，才會留下改前改後紀錄）。這次沒有改任何一列。');
         if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品名，這一批不需要填品名');
-        $it = null;
-        foreach (rcpt_batch_items($d, $batchId) as $x) if ((int)$x['id'] === $itemId) $it = $x;
+        $it = null; $bItems = rcpt_batch_items($d, $batchId);
+        foreach ($bItems as $x) if ((int)$x['id'] === $itemId) $it = $x;
         if (!$it) throw new RuntimeException('請先選一個這一批的進貨明細');
         $to = rcpt_receipt_name($it);
         if ($to === '') throw new RuntimeException('這個進貨明細沒有品名');
+        // 大沈 b4ceb18 審查：寫入前用配號同一套檢核（rcpt_match_item 對回同一品項、有單位），否則填完仍過不了配號
+        if (!rcpt_item_printable(rcpt_item_map($bItems), $it))
+            throw new RuntimeException('「' . $to . '」還沒填單位（或名稱同時對到其他進貨品項），填了也過不了配號；請先在「編輯批次資料」的產品明細補上單位。這次沒有改任何一列。');
         $multi = $d->prepare('SELECT count(*) FROM donation dn WHERE dn.batch_id = ? AND NOT dn.void AND EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = dn.id)');
         $multi->execute([$batchId]);
         $skipped = (int)$multi->fetchColumn();
@@ -529,29 +532,60 @@ function rcpt_qty(string $s): int {
     return (int)$q;
 }
 
-/** 12/08 業務單位（B 批①）：單筆輸入的品項表 → [['product','qty'], ...]
- *  pick[]＝勾選的列號；pname[i]／pqty[i]＝該列品名與數量（可改）；xprod／xqty＝另加的一項（可空白）。
- *  勾了卻沒填數量、數量不是正整數、品名空白 → 擋下；什麼都沒勾也沒另加 → 擋下。品名是否在進貨明細由呼叫端在交易內驗。 */
+/** 12/08 業務單位（B 批①）：單筆輸入的品項表 → 未驗證的勾選內容（只解析結構，不信任任何品名）。
+ *  pick[]＝勾選的進貨明細 ID（batch_item.id）；pqty[ID]＝該項數量；xprod／xqty＝另加的一項（可空白）。
+ *  大沈 b4ceb18 審查：勾選改用進貨明細 ID，品名與單位由 rcpt_pick_resolve() 在批次鎖內回查，畫面選的列與儲存結果逐列對應。
+ *  回傳 [['item' => ID, 'qty' => 原字串] ..., ['product' => 另加品名, 'qty' => 原字串]]。 */
 function rcpt_pick_items(array $post): array {
-    $names = (array)($post['pname'] ?? []); $qtys = (array)($post['pqty'] ?? []);
+    $qtys = (array)($post['pqty'] ?? []);
     $list = []; $seen = [];
     foreach ((array)($post['pick'] ?? []) as $k) {
-        $k = (string)$k;
-        if (!array_key_exists($k, $names) || isset($seen[$k])) continue;
-        $seen[$k] = true;
-        $p = trim((string)$names[$k]); $q = trim((string)($qtys[$k] ?? ''));
-        if ($p === '') throw new RuntimeException('勾選的品項沒有品名');
-        if ($q === '') throw new RuntimeException("「{$p}」有勾選但沒填數量");
-        $list[] = ['product' => $p, 'qty' => rcpt_qty($q)];
+        if (!is_scalar($k) || !preg_match('/^[1-9][0-9]{0,9}$/', (string)$k) || isset($seen[(string)$k])) continue;
+        $seen[(string)$k] = true;
+        $list[] = ['item' => (int)$k, 'qty' => trim((string)($qtys[$k] ?? ''))];
     }
     $xp = trim((string)($post['xprod'] ?? '')); $xq = trim((string)($post['xqty'] ?? ''));
     if ($xp !== '' || $xq !== '') {
         if ($xp === '') throw new RuntimeException('另加的品項有數量但沒有品名');
-        $list[] = ['product' => $xp, 'qty' => rcpt_qty($xq === '' ? '1' : $xq)];
+        $list[] = ['product' => $xp, 'qty' => $xq === '' ? '1' : $xq];
     }
     if (!$list) throw new RuntimeException('請至少勾選一個品項（或在「另加品項」填一個）');
     if (count($list) > 50) throw new RuntimeException('一張收據最多 50 個品項');
     return $list;
+}
+
+/** 在批次鎖內把 rcpt_pick_items() 的結果換成 [['product','qty'], ...]：
+ *  勾選的 ID 必須是這一批的進貨明細，品名取它的收據品名；品名與單位一律用配號同一套檢核（rcpt_match_item），
+ *  而且要對回同一個進貨明細（避免名稱撞到別的品項而印錯單位）。另加的一項沿用名稱比對。 */
+function rcpt_pick_resolve(PDO $d, int $batchId, array $raw): array {
+    $byId = [];
+    foreach (rcpt_batch_items($d, $batchId) as $it) $byId[(int)$it['id']] = $it;
+    $map = rcpt_item_map(array_values($byId));
+    $out = [];
+    foreach ($raw as $r) {
+        if (isset($r['item'])) {
+            $it = $byId[$r['item']] ?? null;
+            if (!$it) throw new RuntimeException('勾選的品項不在這一批的進貨明細（頁面可能已過期，請重新整理後再勾選）');
+            $p = rcpt_receipt_name($it);
+            $m = rcpt_match_item($map, $p);
+            if ($p === '' || !$m || (int)($m['id'] ?? 0) !== (int)$it['id']) throw new RuntimeException("品項「{$p}」的名稱同時對到其他進貨品項，請在「編輯批次資料」改成不重複的收據品名");
+            if (trim((string)($m['unit'] ?? '')) === '') throw new RuntimeException("品項「{$p}」還沒填單位，收據印不出來；請先在「編輯批次資料」的產品明細補上單位");
+        } else {
+            $p = $r['product'];
+            if (trim((string)(rcpt_match_item($map, $p)['unit'] ?? '')) === '')
+                throw new RuntimeException("品名「{$p}」不在這一批的進貨明細（或沒有單位），收據印不出來；請勾選上面的進貨明細，或在「編輯批次資料」把這個名稱填到收據品名。");
+        }
+        if ($r['qty'] === '') throw new RuntimeException("「{$p}」有勾選但沒填數量");
+        $out[] = ['product' => $p, 'qty' => rcpt_qty($r['qty'])];
+    }
+    return $out;
+}
+
+/** 整批填品名、單筆勾選共用：這個進貨明細能不能印（名稱對回它自己、而且有單位）。配號前置檢核用的是同一個 rcpt_match_item。 */
+function rcpt_item_printable(array $map, array $it): bool {
+    $p = rcpt_receipt_name($it);
+    $m = $p === '' ? null : rcpt_match_item($map, $p);
+    return $m && (int)($m['id'] ?? 0) === (int)$it['id'] && trim((string)($m['unit'] ?? '')) !== '';
 }
 /** 進貨明細數量 → 單筆輸入的預設份數：1～99999 的整數才帶，小數或 0 留空讓人自己填（大沈 d836044：1.5 不可默默變 1） */
 function rcpt_default_qty($q): string {

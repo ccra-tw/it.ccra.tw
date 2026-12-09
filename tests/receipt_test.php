@@ -109,6 +109,12 @@ if (($argv[2] ?? '') === 'db') {
     ok($r['rows'] === 1 && $prod() === '2026愛無限救助民生包|2026愛無限救助民生包|2026愛無限救助民生包|舊品項', '全部改：只改單品項的「別的品名」1 列，多品項仍不動');
     ok((int)$d->query("SELECT count(*) FROM audit WHERE batch_id = $k AND action = 'bulk_fill'")->fetchColumn() === 3, '每次都留稽核紀錄');
     ok(throws(fn() => rcpt_bulk_fill($d, $k, 999999, 'blank', 't@x')), '選了不是這一批的進貨明細：擋下');
+    // 大沈 b4ceb18 審查：單位留白的進貨明細不可整批填（配號會擋），寫入前拒絕
+    $d->prepare("INSERT INTO batch_item (batch_id, name, qty, unit) VALUES (?, '無單位品', 1, '')")->execute([$k]);
+    $noUnit = (int)$d->lastInsertId();
+    $snap = $d->query("SELECT string_agg(product, '|' ORDER BY id) FROM donation WHERE batch_id = $k")->fetchColumn();
+    ok(throws(fn() => rcpt_bulk_fill($d, $k, $noUnit, 'all', 't@x')) && $d->query("SELECT string_agg(product, '|' ORDER BY id) FROM donation WHERE batch_id = $k")->fetchColumn() === $snap, '未填單位的進貨明細：擋下、整批沒改');
+    $d->prepare('DELETE FROM batch_item WHERE id = ?')->execute([$noUnit]);
     ok(throws(fn() => rcpt_bulk_fill($d, $a, $kit, 'blank', 't@x')), '已配號批次：擋下');
     $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('ibon','物','T009','2026-09-20','t@x')")->execute();
     $w = (int)$d->lastInsertId();

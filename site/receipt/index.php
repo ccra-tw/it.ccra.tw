@@ -166,10 +166,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($do === 'add_row') {       // 單筆輸入（繁英姊 11/18 驗收第 7 項：臨時來捐、電話捐贈，一次開一張）：只加在尚未配號的批次，配號檢查與匯入的一樣
                 $name = trim($_POST['name'] ?? '');
                 if ($name === '') throw new RuntimeException('請填捐物人（收件人）姓名');
-                $pick = isset($_POST['itab']) ? rcpt_pick_items($_POST) : null;   // 12/08 業務單位（B 批①）：食字軌從進貨明細勾選品名與數量，可改
-                if ($pick !== null) {
-                    $prodIn = $pick[0]['product']; $qty = $pick[0]['qty'];
-                } else {
+                $pickRaw = isset($_POST['itab']) ? rcpt_pick_items($_POST) : null;   // 12/08 業務單位（B 批①）：食字軌從進貨明細勾選（ID），品名與單位在鎖內回查
+                $pick = null;
+                if ($pickRaw === null) {
                     $qRaw = mb_convert_kana(trim((string)($_POST['qty'] ?? '')), 'n', 'UTF-8');   // 全形數字轉半形
                     if (!preg_match('/^[1-9][0-9]{0,4}$/', $qRaw)) throw new RuntimeException('數量請填正整數（1～99999），例如 1、2；不能有小數，也不能以 0 開頭');   // 大沈 d836044：1.5 曾被直接轉成 1
                     $qty = (int)$qRaw; $prodIn = trim($_POST['product'] ?? '');
@@ -182,9 +181,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($addrBad) $send = false;   // 繁英姊 11/20 選 B：地址不完整自動不寄
                 $d->beginTransaction();
                 $bk = rcpt_lock_draft($d, $id);
-                if ($pick !== null) {
+                if ($pickRaw !== null) {
                     if (($bk['track'] ?? '') !== '食') throw new RuntimeException('只有食字軌可以勾選多個品項');
-                    foreach ($pick as $it) if (!rcpt_food_product_ok($d, $id, $it['product'])) throw new RuntimeException("品名「{$it['product']}」不在這一批的進貨明細（或沒有單位），收據印不出來；請勾選上面的進貨明細，或在「編輯批次資料」把這個名稱填到收據品名。");
+                    $pick = rcpt_pick_resolve($d, $id, $pickRaw);   // 大沈 b4ceb18：用進貨明細 ID 在批次鎖內回查名稱與單位
+                    $prodIn = $pick[0]['product']; $qty = $pick[0]['qty'];
                 }
                 $s2 = $d->prepare('SELECT COALESCE(MAX(row_no), 0) FROM donation WHERE batch_id = ?'); $s2->execute([$id]);
                 $n = (int)$s2->fetchColumn() + 1;
@@ -801,14 +801,15 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <div><label for="s_tax">統一編號（公司行號，沒有可空白）</label><input type="text" id="s_tax" name="tax_id" value="<?= $ov('tax_id') ?>" inputmode="numeric" placeholder="8 位數字"></div>
 </div>
 <?php if ($itab):   // 12/08 業務單位（B 批①）：食字軌從進貨明細勾選品名與數量（預設帶進貨數量，可改）；多於一項就是多品項收據
-    $picked = $refillOne ? array_map('strval', (array)($o1['pick'] ?? [])) : array_map('strval', array_keys($items)); ?>
+    $picked = $refillOne ? array_map('strval', (array)($o1['pick'] ?? [])) : array_map(fn($it) => (string)(int)$it['id'], $items);
+    $iMap = rcpt_item_map($items); ?>
 <input type="hidden" name="itab" value="1">
 <h3 style="margin:12px 0 4px;font-size:1em">品項 <small>勾選這位捐贈者的品項，數量可以改；勾兩項以上會開成一張多品項收據</small></h3>
 <div class="tbl"><table class="rows"><tr class="hd"><th>要</th><th>收據品名</th><th class="n">數量（份）</th><th>單位</th></tr>
-<?php foreach ($items as $k => $it): $nm = rcpt_receipt_name($it); $dq = rcpt_default_qty($it['qty'] ?? ''); ?>
-<tr><td data-l="要"><input type="checkbox" name="pick[]" value="<?= (int)$k ?>" id="pk<?= (int)$k ?>"<?= in_array((string)$k, $picked, true) ? ' checked' : '' ?>></td>
-<td data-l="收據品名"><label for="pk<?= (int)$k ?>"><?= h($nm) ?></label><input type="hidden" name="pname[<?= (int)$k ?>]" value="<?= h($nm) ?>"></td>
-<td data-l="數量（份）" class="n"><input type="text" name="pqty[<?= (int)$k ?>]" value="<?= h($refillOne ? (string)($o1['pqty'][$k] ?? '') : $dq) ?>" inputmode="numeric" size="6" aria-label="<?= h($nm) ?> 數量"><?= $dq === '' && trim((string)($it['qty'] ?? '')) !== '' ? ' <small>進貨 ' . h((string)$it['qty']) . '，請填整數</small>' : '' ?></td>
+<?php foreach ($items as $it): $k = (int)$it['id']; $nm = rcpt_receipt_name($it); $dq = rcpt_default_qty($it['qty'] ?? ''); $okp = rcpt_item_printable($iMap, $it); ?>
+<tr<?= $okp ? '' : ' class="bad"' ?>><td data-l="要"><input type="checkbox" name="pick[]" value="<?= $k ?>" id="pk<?= $k ?>"<?= $okp && in_array((string)$k, $picked, true) ? ' checked' : '' ?><?= $okp ? '' : ' disabled' ?>></td>
+<td data-l="收據品名"><label for="pk<?= $k ?>"><?= h($nm) ?></label><?= $okp ? '' : ' <small>未填單位，請先在「編輯批次資料」補上</small>' ?></td>
+<td data-l="數量（份）" class="n"><input type="text" name="pqty[<?= $k ?>]" value="<?= h($refillOne ? (string)($o1['pqty'][$k] ?? '') : $dq) ?>" inputmode="numeric" size="6" aria-label="<?= h($nm) ?> 數量"<?= $okp ? '' : ' disabled' ?>><?= $okp && $dq === '' && trim((string)($it['qty'] ?? '')) !== '' ? ' <small>進貨 ' . h((string)$it['qty']) . '，請填整數</small>' : '' ?></td>
 <td data-l="單位"><?= h((string)($it['unit'] ?? '')) ?></td></tr>
 <?php endforeach; ?>
 <tr><td data-l="要"><small>另加</small></td><td data-l="收據品名"><input type="text" name="xprod" value="<?= $ov('xprod') ?>" list="s_products" placeholder="不在上面時才填（要是進貨明細的品名或別名）" aria-label="另加品項品名"><datalist id="s_products"><?php foreach ($items as $it): ?><option value="<?= h(rcpt_receipt_name($it)) ?>"><?php endforeach; ?></datalist></td>
@@ -831,11 +832,12 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <div class="actions"><button type="submit">一鍵更新品名</button><span class="hint">只限還沒配號的批次；對不到的品名不會動，請在「編輯批次資料」把它填到收據品名。</span></div></form>
 <?php else: ?><p class="hint">對得到的品名都已經是收據品名。<?= array_filter($psum, fn($q) => $q['to'] === null) ? '對不到的品名，請在「編輯批次資料」的產品明細把它填到收據品名。' : '' ?></p><?php endif; ?>
 
-<?php $bItems = $b['status'] === 'draft' ? rcpt_batch_items($d, $id) : []; if ($bItems): ?>
+<?php $bItems = $b['status'] === 'draft' ? rcpt_batch_items($d, $id) : []; $bMap = rcpt_item_map($bItems); $bOk = array_filter($bItems, fn($bi) => rcpt_item_printable($bMap, $bi)); if ($bItems): ?>
 <form method="post" action="./?a=batch&amp;id=<?= $id ?>" class="rc-fill" onsubmit="return confirm('把這一批的品名整批填成選的收據品名？只改這一批（還沒配號），多品項的收據不會動，會留下修改紀錄。')">
 <input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="do" value="bulk_fill">
 <h3 style="margin:12px 0 4px;font-size:1em">整批統一填品名 <small>名單沒有品項欄、品名空白時用</small></h3>
-<div class="actions"><label>填成 <select name="item" required aria-label="選擇進貨明細"><?php foreach ($bItems as $bi): ?><option value="<?= (int)$bi['id'] ?>"><?= h(rcpt_receipt_name($bi)) ?></option><?php endforeach; ?></select></label>
+<?php if (count($bOk) < count($bItems)): ?><p class="hint">有 <?= count($bItems) - count($bOk) ?> 個進貨明細還沒填單位（或名稱重複），不能拿來整批填；請先在「編輯批次資料」的產品明細補上單位。</p><?php endif; ?>
+<div class="actions"><label>填成 <select name="item" required aria-label="選擇進貨明細"><?php foreach ($bItems as $bi): $okb = rcpt_item_printable($bMap, $bi); ?><option value="<?= (int)$bi['id'] ?>"<?= $okb ? '' : ' disabled' ?>><?= h(rcpt_receipt_name($bi)) ?><?= $okb ? '' : '（未填單位）' ?></option><?php endforeach; ?></select></label>
 <label><input type="radio" name="fill_mode" value="blank" checked> 只填品名空白的列</label>
 <label><input type="radio" name="fill_mode" value="all"> 全部改成這個品名</label>
 <button type="submit">整批填入</button></div>
