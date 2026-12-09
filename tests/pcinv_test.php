@@ -28,7 +28,7 @@ $data = [
     'not-an-array',
   ],
   'entra_total' => 239, 'entra_recent30' => 136,
-  'not_in_glpi_recent30' => ['110-107', ['name' => 'NB<script>', 'os' => 'Windows', 'last_signin' => '2026-12-07'], ['no-name' => 1]],
+  'not_in_glpi_recent30' => ['110-107', ['name' => 'NB<script>', 'os' => 'Windows', 'last_signin' => '2026-12-07']],
 ];
 file_put_contents($f, json_encode($data, JSON_UNESCAPED_UNICODE));
 [$d, $w] = pcinv_data($f, filemtime($f) + 60);
@@ -41,7 +41,7 @@ $h = pcinv_render($d, '', $now);
 ok(strpos($h, '<b>甲</b>') === false && strpos($h, 'PC&lt;b&gt;甲') !== false, 'GLPI 名稱 HTML 跳脫');
 ok(strpos($h, '<script>') === false && strpos($h, 'NB&lt;script&gt;') !== false, '未裝清單名稱 HTML 跳脫');
 ok(strpos($h, 'GLPI 回報 2 台') !== false, '非陣列列略過，GLPI 計 2 台');
-ok(strpos($h, '其中 2 台還沒裝 GLPI') !== false && strpos($h, '（2 台）') !== false, '未裝清單：字串與物件兩種格式都收、缺名稱的略過');
+ok(strpos($h, '其中 2 台還沒裝 GLPI') !== false && strpos($h, '（2 台）') !== false && strpos($h, '不完整') === false, '未裝清單：字串與物件兩種格式都收');
 ok(strpos($h, '110-107') !== false && strpos($h, '2026-12-07') !== false, '未裝清單顯示名稱與最後登入');
 ok(strpos($h, '16 GB') !== false && strpos($h, '2 TB') !== false, '記憶體／硬碟換算 GB、TB');
 ok(substr_count($h, '久未回報') === 1, '只有超過 7 天沒回報的那台標「久未回報」');
@@ -50,8 +50,20 @@ $h2 = pcinv_render($d2, $w2, $now);
 ok(strpos($h2, 'pc-warn') !== false && strpos($h2, 'Mac乙') !== false, '過期時警示與資料同時出現');
 $h3 = pcinv_render(null, '還沒有個人電腦資料');
 ok(strpos($h3, '還沒有個人電腦資料') !== false && strpos($h3, 'pc-table') === false, '無資料時只顯示說明');
-$h4 = pcinv_render(['glpi' => [], 'not_in_glpi_recent30' => []], '', $now);
+$h4 = pcinv_render(['glpi' => [], 'entra_total' => 5, 'entra_recent30' => 3, 'not_in_glpi_recent30' => []], '', $now);
 ok(strpos($h4, 'GLPI 目前沒有任何電腦回報') !== false && strpos($h4, '都已裝 GLPI') !== false, '兩張表都空時各自說明');
+
+echo "Entra 來源不完整不可顯示成「都已裝」（大沈 12/09 審查）\n";
+$e1 = pcinv_render(['glpi' => [], 'entra_recent30' => 9], '', $now);
+ok(strpos($e1, '都已裝 GLPI') === false && strpos($e1, '資料不完整') !== false, '缺未裝清單與 Entra 台數：不說都已裝、標資料不完整');
+$e2 = pcinv_render(['glpi' => $data['glpi'], 'entra_total' => 10, 'entra_recent30' => 9, 'not_in_glpi_recent30' => 'oops'], '', $now);
+ok(strpos($e2, '格式不對') !== false && strpos($e2, '都已裝 GLPI') === false && strpos($e2, 'Mac乙') !== false, '清單類型錯誤：標不完整、GLPI 主表照常顯示');
+$e3 = pcinv_render(['glpi' => [], 'entra_total' => 10, 'entra_recent30' => 9, 'not_in_glpi_recent30' => ['A', ['no-name' => 1], 7]], '', $now);
+ok(strpos($e3, '2 筆格式不對') !== false && strpos($e3, '<td>A</td>') !== false, '無效列：可用的列照列、計數並標不完整');
+$e4 = pcinv_render(['glpi' => [], 'entra_total' => '10', 'entra_recent30' => 9, 'not_in_glpi_recent30' => []], '', $now);
+ok(strpos($e4, '都已裝 GLPI') === false && strpos($e4, '缺少 Entra 台數') !== false, '台數不是整數：當成缺欄');
+$e5 = pcinv_render(['glpi' => [], 'entra_total' => 10, 'entra_recent30' => 1, 'not_in_glpi_recent30' => ['A', 'B']], '', $now);
+ok(strpos($e5, '前後不一致') !== false, '未裝台數大於登入台數：標不一致');
 
 echo "次頁與入口\n";
 $ops = file_get_contents("$SITE/ops/index.php");
