@@ -90,6 +90,33 @@ if (($argv[2] ?? '') === 'db') {
     catch (PDOException $e) { $ok23505 = ($e->errorInfo[0] ?? '') === '23505'; }
     ok($ok23505, '資料庫唯一索引：同訂單同字軌第二張有效收據被擋（23505）');
     ok($d->query("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'donation_order_issued'")->fetchColumn() == 0, '舊的全域唯一索引不存在');
+    // 12/08 業務單位（B 批）：整批統一填品名
+    $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('企業團體','食','T008','2026-09-20','t@x')")->execute();
+    $k = (int)$d->lastInsertId();
+    $d->prepare("INSERT INTO batch_item (batch_id, name, qty, unit, receipt_name) VALUES (?, '民生包進貨名', 3, '包', '2026愛無限救助民生包')")->execute([$k]);
+    $kit = (int)$d->lastInsertId();
+    $ins = $d->prepare("INSERT INTO donation (batch_id, row_no, name, product, qty) VALUES (?,?,?,?,1)");
+    $ins->execute([$k, 1, '空白甲', '']); $ins->execute([$k, 2, '空白乙', '  ']); $ins->execute([$k, 3, '已有品名', '別的品名']); $ins->execute([$k, 4, '多品項', '舊品項']);
+    $mid = (int)$d->query("SELECT id FROM donation WHERE batch_id = $k AND row_no = 4")->fetchColumn();
+    $d->prepare("INSERT INTO donation_item (donation_id, product, qty) VALUES (?, '舊品項', 1), (?, '另一項', 2)")->execute([$mid, $mid]);
+    $prod = fn() => $d->query("SELECT string_agg(product, '|' ORDER BY row_no) FROM donation WHERE batch_id = $k")->fetchColumn();
+    $r = rcpt_bulk_fill($d, $k, $kit, 'blank', 't@x');
+    ok($r['rows'] === 2 && $r['to'] === '2026愛無限救助民生包' && $r['skipped_multi'] === 1, '只填空白：2 列（含只有空白字元的），回報多品項 1 列未動');
+    ok($prod() === '2026愛無限救助民生包|2026愛無限救助民生包|別的品名|舊品項', '已有品名的列、多品項的列都沒動');
+    ok($d->query("SELECT count(*) FROM donation_item WHERE donation_id = $mid AND product = '舊品項'")->fetchColumn() == 1, '多品項明細沒動');
+    ok(rcpt_bulk_fill($d, $k, $kit, 'blank', 't@x')['rows'] === 0, '再按一次只填空白：0 列');
+    $r = rcpt_bulk_fill($d, $k, $kit, 'all', 't@x');
+    ok($r['rows'] === 1 && $prod() === '2026愛無限救助民生包|2026愛無限救助民生包|2026愛無限救助民生包|舊品項', '全部改：只改單品項的「別的品名」1 列，多品項仍不動');
+    ok((int)$d->query("SELECT count(*) FROM audit WHERE batch_id = $k AND action = 'bulk_fill'")->fetchColumn() === 3, '每次都留稽核紀錄');
+    ok(throws(fn() => rcpt_bulk_fill($d, $k, 999999, 'blank', 't@x')), '選了不是這一批的進貨明細：擋下');
+    ok(throws(fn() => rcpt_bulk_fill($d, $a, $kit, 'blank', 't@x')), '已配號批次：擋下');
+    $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('ibon','物','T009','2026-09-20','t@x')")->execute();
+    $w = (int)$d->lastInsertId();
+    $d->prepare("INSERT INTO batch_item (batch_id, name, unit) VALUES (?, '物品', '件')")->execute([$w]);
+    ok(throws(fn() => rcpt_bulk_fill($d, $w, (int)$d->lastInsertId(), 'blank', 't@x')), '物字軌：擋下（不印品名）');
+    $d->exec("UPDATE donation SET receipt_no = '食(115)09209999', seq = 9999 WHERE batch_id = $k AND row_no = 1");
+    $before = $prod();
+    ok(throws(fn() => rcpt_bulk_fill($d, $k, $kit, 'all', 't@x')) && $prod() === $before, '草稿但已有收據編號：整個拒絕、什麼都沒改');
     $f = $mk('T005', '2026-09-16', 0);
     ok(throws(fn() => rcpt_assign($d, $f, 't@x')), '沒有明細不能配號');
     ok($d->query("SELECT status FROM batch WHERE po_no = 'T005'")->fetchColumn() === 'draft', '配號失敗時批次保持草稿（交易回復）');

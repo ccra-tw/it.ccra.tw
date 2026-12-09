@@ -436,6 +436,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $d->commit();
                 rc_go("./?a=batch&id=$id&ok=remark#remark");
             }
+            if ($do === 'bulk_fill') {     // 12/08 B 批：整批統一填品名（未配號、食字軌；預設只填空白）
+                $r = rcpt_bulk_fill($d, $id, (int)($_POST['item'] ?? 0), ($_POST['fill_mode'] ?? '') === 'all' ? 'all' : 'blank', $email);
+                rc_go("./?a=batch&id=$id&ok=filled{$r['rows']}#rename");
+            }
             if ($do === 'bulk_rename') {   // 12/07 第七項：未配號批次一鍵把清單品名換成收據品名（整批有任何收據編號就拒絕）
                 $r = rcpt_bulk_rename($d, $id, $email);
                 rc_go("./?a=batch&id=$id&ok=renamed{$r['rows']}#rename");
@@ -538,6 +542,7 @@ $refillOne = ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 
 $importMode = ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'import' && $err !== '' && ($_POST['mode'] ?? '') === 'append') ? 'append' : 'replace';
 $okMsg = ['saved' => '已儲存。', 'imported' => '已匯入，請檢核下面的清單，確認無誤後再配號。', 'appended' => '已追加匯入，接在原清單後面。請檢核下面的清單，確認無誤後再配號。' . ((int)($_GET['dupprev'] ?? 0) ? '有 ' . (int)$_GET['dupprev'] . ' 筆訂單編號和先前匯入的重複，已在「檢核說明」標出，請確認是否同一個檔匯了兩次。' : ''), 'row' => '已更新這一筆。', 'added' => '已新增一筆（單筆輸入）。還要加就繼續填，全部好了再按「配號」。', 'assigned' => '已配號。', 'mailed' => '已標記寄出日期。', 'opt' => '設定已儲存。', 'letter' => '給捐贈者的信已儲存，之後列印的收據都套用這個版本。', 'optoff' => '已停用：之後不會出現在選單，舊批次不受影響。', 'opton' => '已重新啟用。', 'deleted' => '已刪除這一筆。', 'voided' => '已作廢這張收據：編號保留、不再列印。', 'unvoided' => '已恢復這張收據。', 'items' => '已更新品項。', 'remark' => '收據備註已儲存，這一批的食字軌收據都會印在品項之後。'][$_GET['ok'] ?? ''] ?? '';
 if (preg_match('/^bulk(\d+)$/', (string)($_GET['ok'] ?? ''), $mm)) $okMsg = "已一次儲存 {$mm[1]} 筆修改。";
+if (preg_match('/^filled(\d+)$/', (string)($_GET['ok'] ?? ''), $mm)) $okMsg = $mm[1] === '0' ? '沒有需要填的列（品名都已經是這個，或沒有空白的品名）。' : "已整批填好 {$mm[1]} 列的品名。";
 if (preg_match('/^renamed(\d+)$/', (string)($_GET['ok'] ?? ''), $mm)) $okMsg = $mm[1] === '0' ? '品名都已經是收據品名，沒有需要更新的列。' : "已一次更新 {$mm[1]} 列的品名。";
 if (preg_match('/^nosend(\d+)$/', (string)($_GET['ok'] ?? ''), $mm)) $okMsg = "已把 {$mm[1]} 筆地址不完整的改為不寄；確認地址沒問題的，可在該列勾「寄發」再按存。";
 ?>
@@ -794,6 +799,17 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="do" value="bulk_rename">
 <div class="actions"><button type="submit">一鍵更新品名</button><span class="hint">只限還沒配號的批次；對不到的品名不會動，請在「編輯批次資料」把它填到收據品名。</span></div></form>
 <?php else: ?><p class="hint">對得到的品名都已經是收據品名。<?= array_filter($psum, fn($q) => $q['to'] === null) ? '對不到的品名，請在「編輯批次資料」的產品明細把它填到收據品名。' : '' ?></p><?php endif; ?>
+
+<?php $bItems = $b['status'] === 'draft' ? rcpt_batch_items($d, $id) : []; if ($bItems): ?>
+<form method="post" action="./?a=batch&amp;id=<?= $id ?>" class="rc-fill" onsubmit="return confirm('把這一批的品名整批填成選的收據品名？只改這一批（還沒配號），多品項的收據不會動，會留下修改紀錄。')">
+<input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="do" value="bulk_fill">
+<h3 style="margin:12px 0 4px;font-size:1em">整批統一填品名 <small>名單沒有品項欄、品名空白時用</small></h3>
+<div class="actions"><label>填成 <select name="item" required aria-label="選擇進貨明細"><?php foreach ($bItems as $bi): ?><option value="<?= (int)$bi['id'] ?>"><?= h(rcpt_receipt_name($bi)) ?></option><?php endforeach; ?></select></label>
+<label><input type="radio" name="fill_mode" value="blank" checked> 只填品名空白的列</label>
+<label><input type="radio" name="fill_mode" value="all"> 全部改成這個品名</label>
+<button type="submit">整批填入</button></div>
+<p class="hint">只限還沒配號的批次；多品項的收據不會動，要逐筆修改。</p></form>
+<?php endif; ?>
 </section>
 <?php endif; ?>
 <section class="panel"><h2>匯入名單 <small>.xlsx；平台原始檔或「地址整理」後的檔都可以。</small></h2>

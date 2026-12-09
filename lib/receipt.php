@@ -398,6 +398,44 @@ function rcpt_product_summary(PDO $d, int $batchId): array {
     return $out;
 }
 
+// 12/08 業務單位（B 批）：整批統一填品名——名單沒有品項欄（或品項空白）時，選一個進貨明細，把整批的品名一次填成它的收據品名。
+// $mode：'blank'＝只填品名空白的列（預設，不動已有品名的列）；'all'＝單品項的列全部改成這個品名。
+// 多品項收據（有 donation_item 明細）一律不動，回傳略過數。限制與一鍵更新品名相同：未配號、整批沒有任何收據編號、食字軌；同一交易、持批次列鎖。
+// 回傳 ['rows' => 改了幾列, 'skipped_multi' => 略過的多品項列數, 'to' => 填入的品名]
+function rcpt_bulk_fill(PDO $d, int $batchId, int $itemId, string $mode, string $who): array {
+    if (!in_array($mode, ['blank', 'all'], true)) throw new InvalidArgumentException('bad mode');
+    $d->beginTransaction();
+    try {
+        $s0 = $d->prepare('SELECT * FROM batch WHERE id = ? FOR UPDATE'); $s0->execute([$batchId]);
+        $b = $s0->fetch(PDO::FETCH_ASSOC);
+        if (!$b) throw new RuntimeException('找不到批次');
+        $c = $d->prepare('SELECT count(*) FROM donation WHERE batch_id = ? AND receipt_no IS NOT NULL'); $c->execute([$batchId]);
+        $issued = (int)$c->fetchColumn();
+        if ($b['status'] !== 'draft' || $issued > 0) throw new RuntimeException('這一批已經有 ' . $issued . ' 張收據編號，不能整批填品名（已開的收據要逐筆修改，才會留下改前改後紀錄）。這次沒有改任何一列。');
+        if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品名，這一批不需要填品名');
+        $it = null;
+        foreach (rcpt_batch_items($d, $batchId) as $x) if ((int)$x['id'] === $itemId) $it = $x;
+        if (!$it) throw new RuntimeException('請先選一個這一批的進貨明細');
+        $to = rcpt_receipt_name($it);
+        if ($to === '') throw new RuntimeException('這個進貨明細沒有品名');
+        $multi = $d->prepare('SELECT count(*) FROM donation dn WHERE dn.batch_id = ? AND NOT dn.void AND EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = dn.id)');
+        $multi->execute([$batchId]);
+        $skipped = (int)$multi->fetchColumn();
+        $u = $d->prepare("UPDATE donation dn SET product = ?, updated_by = ?, updated_at = now()
+                          WHERE dn.batch_id = ? AND NOT dn.void AND dn.product <> ?
+                            AND NOT EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = dn.id)"
+                          . ($mode === 'blank' ? " AND btrim(dn.product) = ''" : ''));
+        $u->execute([$to, $who, $batchId, $to]);
+        $n = $u->rowCount();
+        rcpt_audit($d, $who, 'bulk_fill', $batchId, '整批填品名（' . ($mode === 'blank' ? '只填空白' : '全部') . '）：' . $n . ' 列 → ' . $to . ($skipped ? '；多品項 ' . $skipped . ' 列未動' : ''));
+        $d->commit();
+        return ['rows' => $n, 'skipped_multi' => $skipped, 'to' => $to];
+    } catch (Throwable $e) {
+        $d->rollBack();
+        throw $e;
+    }
+}
+
 // 第七項：一鍵把整批清單上的品名換成對到的收據品名（含多品項明細）。
 // 只限未配號批次，而且整批不能有任何一張收據編號（有就整個拒絕、什麼都不改）；同一交易、持批次列鎖（與配號同一把）。
 // 回傳 ['rows' => 改了幾張收據（列）, 'items' => 改了幾個品項, 'pairs' => ["舊 → 新" => 品項次數]]
