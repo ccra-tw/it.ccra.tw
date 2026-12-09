@@ -66,6 +66,28 @@ if (($argv[2] ?? '') === 'db') {
     $dup = rcpt_dup_orders($d, ['ORD-1-' . $a, 'ORD-9-9', ''], $b);
     ok(isset($dup['ORD-1-' . $a]) && $dup['ORD-1-' . $a][1] === '物(115)09140001' && count($dup) === 1, '訂單編號重複檢查：找得到已開過的、找不到的不列');
     ok(rcpt_dup_orders($d, ['ORD-1-' . $a], $a) === [], '同一批自己不算重複');
+    // 12/07 業務單位（B 批）：訂單編號＋字軌判重複——物、食兩個檔的訂單編號會重複，各可開一張
+    $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('家庭雲端','食','T006','2026-09-14','t@x')")->execute();
+    $g = (int)$d->lastInsertId();
+    $d->prepare("INSERT INTO donation (batch_id, row_no, name, order_no) VALUES (?, 1, '食測試', ?)")->execute([$g, 'ORD-1-' . $a]);
+    ok(rcpt_dup_orders($d, ['ORD-1-' . $a], $g) === [], '食字軌批次：同訂單編號只在物字軌開過 → 不算重複');
+    $r = rcpt_assign($d, $g, 't@x');
+    ok($r['first'] === '食(115)09140001', '物字軌已開過的訂單編號，食字軌照樣可配號');
+    $gid = (int)$d->query("SELECT id FROM donation WHERE batch_id = $g")->fetchColumn();
+    ok(rcpt_order_taken($d, 'ORD-1-' . $a, $gid) === null, '補登訂單編號：只有別的字軌開過 → 不擋');
+    $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('家庭雲端','食','T007','2026-09-14','t@x')")->execute();
+    $h = (int)$d->lastInsertId();
+    $d->prepare("INSERT INTO donation (batch_id, row_no, name, order_no) VALUES (?, 1, '食測試2', ?)")->execute([$h, 'ORD-1-' . $a]);
+    $dh = rcpt_dup_orders($d, ['ORD-1-' . $a], $h);
+    ok(isset($dh['ORD-1-' . $a]) && $dh['ORD-1-' . $a][1] === '食(115)09140001', '同字軌（食）已開過 → 算重複，指出食字軌那張');
+    $hid = (int)$d->query("SELECT id FROM donation WHERE batch_id = $h")->fetchColumn();
+    ok(rcpt_order_taken($d, 'ORD-1-' . $a, $hid) === '食(115)09140001', '補登訂單編號：同字軌開過 → 擋下並指出那張');
+    ok(throws(fn() => rcpt_assign($d, $h, 't@x')), '同字軌同訂單編號：配號擋下');
+    $ok23505 = false;
+    try { $d->prepare("UPDATE donation SET receipt_no = '食(115)09140099', seq = 99 WHERE id = ?")->execute([$hid]); }
+    catch (PDOException $e) { $ok23505 = ($e->errorInfo[0] ?? '') === '23505'; }
+    ok($ok23505, '資料庫唯一索引：同訂單同字軌第二張有效收據被擋（23505）');
+    ok($d->query("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'donation_order_issued'")->fetchColumn() == 0, '舊的全域唯一索引不存在');
     $f = $mk('T005', '2026-09-16', 0);
     ok(throws(fn() => rcpt_assign($d, $f, 't@x')), '沒有明細不能配號');
     ok($d->query("SELECT status FROM batch WHERE po_no = 'T005'")->fetchColumn() === 'draft', '配號失敗時批次保持草稿（交易回復）');
