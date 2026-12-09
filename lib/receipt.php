@@ -529,6 +529,38 @@ function rcpt_qty(string $s): int {
     return (int)$q;
 }
 
+/** 12/08 業務單位（B 批①）：單筆輸入的品項表 → [['product','qty'], ...]
+ *  pick[]＝勾選的列號；pname[i]／pqty[i]＝該列品名與數量（可改）；xprod／xqty＝另加的一項（可空白）。
+ *  勾了卻沒填數量、數量不是正整數、品名空白 → 擋下；什麼都沒勾也沒另加 → 擋下。品名是否在進貨明細由呼叫端在交易內驗。 */
+function rcpt_pick_items(array $post): array {
+    $names = (array)($post['pname'] ?? []); $qtys = (array)($post['pqty'] ?? []);
+    $list = []; $seen = [];
+    foreach ((array)($post['pick'] ?? []) as $k) {
+        $k = (string)$k;
+        if (!array_key_exists($k, $names) || isset($seen[$k])) continue;
+        $seen[$k] = true;
+        $p = trim((string)$names[$k]); $q = trim((string)($qtys[$k] ?? ''));
+        if ($p === '') throw new RuntimeException('勾選的品項沒有品名');
+        if ($q === '') throw new RuntimeException("「{$p}」有勾選但沒填數量");
+        $list[] = ['product' => $p, 'qty' => rcpt_qty($q)];
+    }
+    $xp = trim((string)($post['xprod'] ?? '')); $xq = trim((string)($post['xqty'] ?? ''));
+    if ($xp !== '' || $xq !== '') {
+        if ($xp === '') throw new RuntimeException('另加的品項有數量但沒有品名');
+        $list[] = ['product' => $xp, 'qty' => rcpt_qty($xq === '' ? '1' : $xq)];
+    }
+    if (!$list) throw new RuntimeException('請至少勾選一個品項（或在「另加品項」填一個）');
+    if (count($list) > 50) throw new RuntimeException('一張收據最多 50 個品項');
+    return $list;
+}
+/** 進貨明細數量 → 單筆輸入的預設份數：1～99999 的整數才帶，小數或 0 留空讓人自己填（大沈 d836044：1.5 不可默默變 1） */
+function rcpt_default_qty($q): string {
+    $s = trim((string)$q);
+    if (!is_numeric($s)) return '';
+    $f = (float)$s;
+    return ($f >= 1 && $f <= 99999 && floor($f) == $f) ? (string)(int)$f : '';
+}
+
 // 大沈審 4c2dfc0：食字軌單列改品名時，在同一交易驗證品名對得到有單位的進貨明細（對不到會讓補印 409）
 function rcpt_food_product_ok(PDO $d, int $batchId, string $product): bool {
     // 12/07 第六項：改用共用的品名比對（進貨品名、收據品名、別名）
