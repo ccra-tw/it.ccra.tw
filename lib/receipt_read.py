@@ -34,6 +34,14 @@ REQUIRED = ['name', 'raw_addr', 'qty']
 FALLBACK = {'name': '姓名', 'raw_addr': '地址', 'qty': '數量'}  # 欄名對不到時的關鍵字
 
 
+# 12/08 業務單位：匯入時品項欄裡平台附註「(購買者本人不會收到商品)」自動刪掉（全形、半形括號、括號內外空白都處理）
+_NO_SHIP = re.compile(r'\s*[(（]\s*購買者本人不會收到商品\s*[)）]\s*')
+
+
+def clean_product(s):
+    return _NO_SHIP.sub('', s or '').strip()
+
+
 def norm(v):
     if v is None:
         return ''
@@ -113,7 +121,7 @@ def main():
         rows.append({
             'src_row': hr + n, 'receipt_no': get('receipt_no'), 'order_no': get('order_no'), 'name': get('name'),
             'mobile': get('mobile'), 'phone': get('phone'), 'raw_zip': get('raw_zip'), 'raw_addr': get('raw_addr'),
-            'product': get('product'), 'qty': to_int(r[idx['qty']]) if 'qty' in idx and idx['qty'] < len(r) else None,
+            'product': clean_product(get('product')), 'qty': to_int(r[idx['qty']]) if 'qty' in idx and idx['qty'] < len(r) else None,
             'zip': get('zip'), 'city': get('city'), 'address': get('address'),
             'send': to_send(r[idx['send']]) if 'send' in idx and idx['send'] < len(r) else None,
             'check_note': get('check_note'), 'dup_note': get('dup_note'),

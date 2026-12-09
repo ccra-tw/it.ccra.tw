@@ -44,6 +44,15 @@ ws.append(['丙測試', '臺北市中正區測試路3號', 1, '測試民生包']
 p3 = os.path.join(d, 'corp.xlsx'); wb.save(p3)
 r = run(p3)
 ok(r['mapping'].get('product') == '捐贈品項' and r['rows'][0]['product'] == '測試民生包', '品項欄標題「捐贈品項」對得到，品名不再是空白')
+# 12/08 業務單位（B 批）：品項欄的「(購買者本人不會收到商品)」匯入時刪掉，全形半形括號都處理
+wb = Workbook(); ws = wb.active; ws.title = '工作表1'
+ws.append(['收件人', '地址', '數量', '商品名稱'])
+ws.append(['丁測試', '臺北市中正區測試路4號', 1, '愛心餐盒(購買者本人不會收到商品)'])
+ws.append(['戊測試', '臺北市中正區測試路5號', 1, '愛心餐盒 （購買者本人不會收到商品）'])
+ws.append(['己測試', '臺北市中正區測試路6號', 1, '愛心餐盒（大）'])
+p4 = os.path.join(d, 'noship.xlsx'); wb.save(p4)
+r = run(p4)
+ok([x['product'] for x in r['rows']] == ['愛心餐盒', '愛心餐盒', '愛心餐盒（大）'], '品項附註「(購買者本人不會收到商品)」刪掉（半形／全形／前有空白），其他括號不動')
 # ③ 對不到必要欄位
 wb = Workbook(); ws = wb.active; ws.append(['甲', '乙']); ws.append(['1', '2'])
 p3 = os.path.join(d, 'bad.xlsx'); wb.save(p3)
