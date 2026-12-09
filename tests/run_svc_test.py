@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """在 ITSrv01 暫存目錄跑資訊服務申請的伺服器端測試（不動正式站）。
 把 repo 的 lib/、site/、deploy/ 複製到 /tmp/itccra-test/，把頁面裡的 /var/www/it-lib/ 改指向暫存 lib，
-再以 www-data 身分執行 tests/svc_apply_test.php（測試資料表為 *_test schema）。
+再執行 deploy/run_tests.sh（與部署閘門同一份測試清單；測試資料表為 *_test schema）。
 用法：python tests/run_svc_test.py"""
 import os, subprocess, sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -21,6 +21,5 @@ with open(os.path.join(bdir, "site", "receipt", "print_baseline.php"), "wb") as 
     fh.write(subprocess.run(["git", "-C", ROOT, "show", f"{BASE_REF}:site/receipt/print.php"], capture_output=True, check=True).stdout)
 subprocess.run(["tar", "-C", ROOT, "-cf", "-", "lib", "site", "tests", "deploy", "-C", bdir, "site/receipt/print_baseline.php"], stdout=open(os.path.join(os.environ.get("TEMP", "/tmp"), "itccra-test.tar"), "wb"), check=True)
 subprocess.run(["scp", "-q", "-i", KEY, os.path.join(os.environ.get("TEMP", "/tmp"), "itccra-test.tar"), f"{HOST}:{T}/t.tar"], check=True)
-cmd = (f"cd {T} && tar -xf t.tar && grep -rl /var/www/it-lib/ site deploy/hostlog_cli.php | xargs sed -i 's#/var/www/it-lib/#{T}/lib/#g' && "
-       f"chmod -R a+rX {T} && sudo -n -u www-data php {T}/tests/svc_apply_test.php {T}/site {T}/lib; rc=$?; sudo -n -u www-data php {T}/tests/push_prefs_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/survey_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/addr_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/devprojects_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/systems_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/prereview_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/zabbix_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/hostlog_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/wish_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data timeout 600 php -d memory_limit=512M {T}/tests/receipt_batchA_test.php {T}/site {T}/lib || rc=1; sudo -n install -d -o www-data -g www-data -m 755 /var/lib/it-ccra/fpmprobe; sudo -n -u www-data python3 {T}/tests/fpm_probe.py {T}/lib || rc=1; rm -rf {T}; exit $rc")
+cmd = f"cd {T} && tar -xf t.tar && sh deploy/run_tests.sh {T}; rc=$?; rm -rf {T}; exit $rc"   # 測試清單在 deploy/run_tests.sh（部署閘門共用）
 sys.exit(subprocess.run(ssh + [cmd]).returncode)
