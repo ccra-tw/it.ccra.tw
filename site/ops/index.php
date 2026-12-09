@@ -210,7 +210,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $flash = (string)($_GET['m'] ?? '');
 
 // ── 情報 ──
-$repairs = rows('repair.sqlite', "SELECT * FROM repair ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END, CASE urgency WHEN 'high' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, id DESC LIMIT 60");
+// 報修表由 /repair/ 第一次送出時建立；全新資料庫（部署閘門的測試庫）還沒有這張表，比照其他卡片先看有沒有表
+$repairs = !has_table('repair.sqlite', 'repair') ? [] : rows('repair.sqlite', "SELECT * FROM repair ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END, CASE urgency WHEN 'high' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, id DESC LIMIT 60");
 $openRep = array_filter($repairs, fn($r) => $r['status'] !== 'done');
 $ai = has_table('ai_apply.sqlite', 'ai_apply')
     ? ai_db()->query('SELECT * FROM ai_apply ORDER BY (decision IS NULL) DESC, id DESC LIMIT 30')->fetchAll(PDO::FETCH_ASSOC) : [];

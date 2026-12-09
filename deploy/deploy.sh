@@ -5,31 +5,39 @@
 set -eu
 REPO=/opt/it.ccra.tw
 cd "$REPO"
+# 一把鎖涵蓋整個部署（timer 與手動 --force 共用；大沈 ad4c7e3 審查第 2 點）。timer 拿不到就這輪略過，手動最多等 30 分鐘。
+exec 8>/run/it-ccra-deploy.lock
+if [ "${1:-}" = "--force" ]; then flock -w 1800 8; else flock -n 8 || exit 0; fi
 git fetch -q origin main
-[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] && [ "${1:-}" != "--force" ] && exit 0
-# 部署閘門（Planner MplBTsyx，12/09）：新版先在暫存目錄跑全套測試（deploy/run_tests.sh），任何一項失敗就不換版、留舊版，
-# 寫 syslog 並推戰情室通知。同一個失敗的提交不會每 2 分鐘重跑一次（記在 $GATE/failed），推下一個提交才會再測。
-# 測試用的是新版自己的 run_tests.sh，所以新增測試跟著程式一起上。沒有略過測試的開關：緊急修正也要過測試。
+# fetch 之後只解析一次，封存、測試、標記、切版全部用這個完整雜湊（不再各自重讀 origin/main）
+NEW=$(git rev-parse --verify 'origin/main^{commit}')
+[ "$(git rev-parse HEAD)" = "$NEW" ] && [ "${1:-}" != "--force" ] && exit 0
+# 部署閘門（Planner MplBTsyx）：新版先在隔離沙箱跑全套測試（deploy/gate_run.sh → deploy/run_tests.sh），任何一項失敗就不換版、留舊版，
+# 寫 syslog 並推戰情室。待測版本的程式只在 itccra-gate 沙箱裡跑（無 sudo、無正式資料、測試庫 itccra_gate），root 只收退出碼。
+# 執行器用「目前已部署」的 deploy/gate_run.sh（$REPO 是 HEAD），不用待測版本的那份；HEAD 沒有執行器就不放行。
+# 同一個失敗的提交不會每 2 分鐘重跑（記在 $GATE/failed），推下一個提交或 --force 才重測。沒有略過測試的開關。
 GATE=/var/lib/it-ccra/deploy_gate
-NEW=$(git rev-parse origin/main)
 mkdir -p "$GATE"
 if [ -f "$GATE/failed" ] && [ "$(cat "$GATE/failed")" = "$NEW" ] && [ "${1:-}" != "--force" ]; then exit 0; fi
 T=$(mktemp -d /tmp/itccra-gate.XXXXXX)
-git archive origin/main lib site tests deploy | tar -x -C "$T"
+git archive "$NEW" lib site tests deploy | tar -x -C "$T"
 git show "${RCPT_BASELINE_REF:-eaef8b2}:site/receipt/print.php" > "$T/site/receipt/print_baseline.php"
-if ! sh "$T/deploy/run_tests.sh" "$T" > "$GATE/last.log" 2>&1; then
+S=$(git rev-parse --short "$NEW")
+if [ ! -f "$REPO/deploy/gate_run.sh" ] || ! sh "$REPO/deploy/gate_run.sh" "$T" "$GATE/last.log"; then
     echo "$NEW" > "$GATE/failed"
     rm -rf "$T"
-    S=$(git rev-parse --short "$NEW")
     logger -t it-ccra-deploy "測試失敗，未部署 $S（留舊版 $(git rev-parse --short HEAD)；紀錄 $GATE/last.log）"
-    sudo -u www-data php "$REPO/deploy/push_send.php" --kind deploy --title "it.ccra.tw 部署擋下：測試失敗"         --body "提交 $S 測試沒過，正式站維持舊版。紀錄在主機 $GATE/last.log" --url /ops/ --tag deploy-gate >/dev/null 2>&1 || true
+    sudo -u www-data php "$REPO/deploy/push_send.php" --kind deploy --title "it.ccra.tw 部署擋下：測試失敗" \
+        --body "提交 $S 測試沒過，正式站維持舊版。紀錄在主機 $GATE/last.log" --url /ops/ --tag deploy-gate >/dev/null 2>&1 || true
     echo "測試失敗，未部署 $S" >&2
     exit 1
 fi
 rm -rf "$T"
 rm -f "$GATE/failed"
+echo "$NEW $(date '+%F %T')" > "$GATE/passed"
 grep -E "全套測試" "$GATE/last.log" | tail -1 | logger -t it-ccra-deploy
-git reset -q --hard origin/main
+git reset -q --hard "$NEW"
+[ "$(git rev-parse HEAD)" = "$NEW" ] || { logger -t it-ccra-deploy "切版後 HEAD 不是通過測試的 $S，停止"; exit 1; }
 rsync -a --delete --exclude=/receipt-test site/ /var/www/it.ccra.tw/
 # 收據系統網頁測試環境：同一套程式，nginx 在這個路徑改用 receipt_test 資料（見 nginx 設定與 lib/db.php）
 # 2026-11-19：receipt-test 若變成真的資料夾（11/18 起被一份舊程式佔住），ln -sfn 只會在資料夾裡面再建一個連結、測試頁停在舊版而沒有任何錯誤

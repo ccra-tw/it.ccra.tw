@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """在 ITSrv01 暫存目錄跑資訊服務申請的伺服器端測試（不動正式站）。
 把 repo 的 lib/、site/、deploy/ 複製到 /tmp/itccra-test/，把頁面裡的 /var/www/it-lib/ 改指向暫存 lib，
-再執行 deploy/run_tests.sh（與部署閘門同一份測試清單；測試資料表為 *_test schema）。
+再經 deploy/gate_run.sh 隔離沙箱執行 deploy/run_tests.sh（與部署閘門同一份測試清單與同一把鎖；測試庫 itccra_gate）。
 用法：python tests/run_svc_test.py"""
 import os, subprocess, sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -21,5 +21,11 @@ with open(os.path.join(bdir, "site", "receipt", "print_baseline.php"), "wb") as 
     fh.write(subprocess.run(["git", "-C", ROOT, "show", f"{BASE_REF}:site/receipt/print.php"], capture_output=True, check=True).stdout)
 subprocess.run(["tar", "-C", ROOT, "-cf", "-", "lib", "site", "tests", "deploy", "-C", bdir, "site/receipt/print_baseline.php"], stdout=open(os.path.join(os.environ.get("TEMP", "/tmp"), "itccra-test.tar"), "wb"), check=True)
 subprocess.run(["scp", "-q", "-i", KEY, os.path.join(os.environ.get("TEMP", "/tmp"), "itccra-test.tar"), f"{HOST}:{T}/t.tar"], check=True)
-cmd = f"cd {T} && tar -xf t.tar && sh deploy/run_tests.sh {T}; rc=$?; rm -rf {T}; exit $rc"   # 測試清單在 deploy/run_tests.sh（部署閘門共用）
+# 測試清單在 deploy/run_tests.sh，一律經 deploy/gate_run.sh 的隔離沙箱跑（itccra-gate 身分、測試庫 itccra_gate），
+# 與部署閘門共用同一把鎖（/run/itccra-gate.lock），兩邊不會同時用到測試庫（大沈 ad4c7e3 審查第 3 點）。
+# 執行器優先用正式站已部署的那份；正式站還沒有（閘門上線前送審）才用這次上傳的。
+GR = "/opt/it.ccra.tw/deploy/gate_run.sh"
+cmd = (f"cd {T} && mkdir src && tar -xf t.tar -C src && "
+       f"if [ -f {GR} ]; then R={GR}; else R={T}/src/deploy/gate_run.sh; echo \"（正式站尚無 gate_run.sh，用本次上傳的執行器）\"; fi; "
+       f"sudo -n sh $R {T}/src {T}/gate.log; rc=$?; cat {T}/gate.log; rm -rf {T}; exit $rc")
 sys.exit(subprocess.run(ssh + [cmd]).returncode)
