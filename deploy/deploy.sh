@@ -7,6 +7,28 @@ REPO=/opt/it.ccra.tw
 cd "$REPO"
 git fetch -q origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] && [ "${1:-}" != "--force" ] && exit 0
+# 部署閘門（Planner MplBTsyx，12/09）：新版先在暫存目錄跑全套測試（deploy/run_tests.sh），任何一項失敗就不換版、留舊版，
+# 寫 syslog 並推戰情室通知。同一個失敗的提交不會每 2 分鐘重跑一次（記在 $GATE/failed），推下一個提交才會再測。
+# 測試用的是新版自己的 run_tests.sh，所以新增測試跟著程式一起上。沒有略過測試的開關：緊急修正也要過測試。
+GATE=/var/lib/it-ccra/deploy_gate
+NEW=$(git rev-parse origin/main)
+mkdir -p "$GATE"
+if [ -f "$GATE/failed" ] && [ "$(cat "$GATE/failed")" = "$NEW" ] && [ "${1:-}" != "--force" ]; then exit 0; fi
+T=$(mktemp -d /tmp/itccra-gate.XXXXXX)
+git archive origin/main lib site tests deploy | tar -x -C "$T"
+git show "${RCPT_BASELINE_REF:-eaef8b2}:site/receipt/print.php" > "$T/site/receipt/print_baseline.php"
+if ! sh "$T/deploy/run_tests.sh" "$T" > "$GATE/last.log" 2>&1; then
+    echo "$NEW" > "$GATE/failed"
+    rm -rf "$T"
+    S=$(git rev-parse --short "$NEW")
+    logger -t it-ccra-deploy "測試失敗，未部署 $S（留舊版 $(git rev-parse --short HEAD)；紀錄 $GATE/last.log）"
+    sudo -u www-data php "$REPO/deploy/push_send.php" --kind deploy --title "it.ccra.tw 部署擋下：測試失敗"         --body "提交 $S 測試沒過，正式站維持舊版。紀錄在主機 $GATE/last.log" --url /ops/ --tag deploy-gate >/dev/null 2>&1 || true
+    echo "測試失敗，未部署 $S" >&2
+    exit 1
+fi
+rm -rf "$T"
+rm -f "$GATE/failed"
+grep -E "全套測試" "$GATE/last.log" | tail -1 | logger -t it-ccra-deploy
 git reset -q --hard origin/main
 rsync -a --delete --exclude=/receipt-test site/ /var/www/it.ccra.tw/
 # 收據系統網頁測試環境：同一套程式，nginx 在這個路徑改用 receipt_test 資料（見 nginx 設定與 lib/db.php）
