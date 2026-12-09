@@ -69,7 +69,8 @@ if (($argv[2] ?? '') === 'db') {
     // 12/07 業務單位（B 批）：訂單編號＋字軌判重複——物、食兩個檔的訂單編號會重複，各可開一張
     $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('家庭雲端','食','T006','2026-09-14','t@x')")->execute();
     $g = (int)$d->lastInsertId();
-    $d->prepare("INSERT INTO donation (batch_id, row_no, name, order_no) VALUES (?, 1, '食測試', ?)")->execute([$g, 'ORD-1-' . $a]);
+    $d->prepare("INSERT INTO batch_item (batch_id, name, qty, unit) VALUES (?, '測試餐盒', 1, '盒')")->execute([$g]);   // 食字軌要有品名與單位才能配號
+    $d->prepare("INSERT INTO donation (batch_id, row_no, name, order_no, product, qty) VALUES (?, 1, '食測試', ?, '測試餐盒', 1)")->execute([$g, 'ORD-1-' . $a]);
     ok(rcpt_dup_orders($d, ['ORD-1-' . $a], $g) === [], '食字軌批次：同訂單編號只在物字軌開過 → 不算重複');
     $r = rcpt_assign($d, $g, 't@x');
     ok($r['first'] === '食(115)09140001', '物字軌已開過的訂單編號，食字軌照樣可配號');
@@ -77,7 +78,8 @@ if (($argv[2] ?? '') === 'db') {
     ok(rcpt_order_taken($d, 'ORD-1-' . $a, $gid) === null, '補登訂單編號：只有別的字軌開過 → 不擋');
     $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('家庭雲端','食','T007','2026-09-14','t@x')")->execute();
     $h = (int)$d->lastInsertId();
-    $d->prepare("INSERT INTO donation (batch_id, row_no, name, order_no) VALUES (?, 1, '食測試2', ?)")->execute([$h, 'ORD-1-' . $a]);
+    $d->prepare("INSERT INTO batch_item (batch_id, name, qty, unit) VALUES (?, '測試餐盒', 1, '盒')")->execute([$h]);
+    $d->prepare("INSERT INTO donation (batch_id, row_no, name, order_no, product, qty) VALUES (?, 1, '食測試2', ?, '測試餐盒', 1)")->execute([$h, 'ORD-1-' . $a]);
     $dh = rcpt_dup_orders($d, ['ORD-1-' . $a], $h);
     ok(isset($dh['ORD-1-' . $a]) && $dh['ORD-1-' . $a][1] === '食(115)09140001', '同字軌（食）已開過 → 算重複，指出食字軌那張');
     $hid = (int)$d->query("SELECT id FROM donation WHERE batch_id = $h")->fetchColumn();
