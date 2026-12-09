@@ -2,7 +2,7 @@
 # 部署閘門的隔離執行器（Planner MplBTsyx；大沈 ad4c7e3 審查第 1、3 點）。以 root 執行，但待測版本的程式一律不在 root 下跑：
 #   ・用 systemd-run 開一次性沙箱，身分 itccra-gate（系統帳號、無 sudo、NoNewPrivileges）
 #   ・沙箱裡 /var/lib/it-ccra 換成這次執行專用的假狀態目錄（測試庫 itccra_gate 的連線、測試用 form_secret），
-#     正式狀態、/var/www、/opt/it.ccra.tw、relief／esign 設定都看不到；/run/php 換成沙箱自己的空目錄（不碰正式 php-fpm）
+#     正式狀態、/var/www、/opt 底下各站原始碼（addr-tool 除外，addr_test 要用）、/var/backups、relief／esign／glpi／zabbix 設定與資料都看不到；/run/php 換成沙箱自己的空目錄（不碰正式 php-fpm）
 #   ・itccra_gate 帳號在 pg_hba 只能連自己的測試庫，連 itccra／relief／zabbix 一律拒絕（主機一次性設定，見 Planner MplBTsyx）
 #   ・沙箱只回傳退出碼與輸出文字；通過與否由呼叫端（deploy.sh）綁定完整提交雜湊記錄
 # 鎖：/run/itccra-gate.lock 涵蓋整套測試。部署與手動送審（tests/run_svc_test.py）都經過這支，所以兩者不會同時用到測試庫。
@@ -31,7 +31,7 @@ systemd-run --quiet --wait --pipe --collect --service-type=exec \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict \
     -p "ReadWritePaths=$W /var/lib/it-ccra /run/php" \
     -p "BindPaths=$W/state:/var/lib/it-ccra $W/run:/run/php" \
-    -p "InaccessiblePaths=/var/www /opt/it.ccra.tw -/etc/relief -/etc/esign $G/state-template" \
+    -p "InaccessiblePaths=/var/www /opt/it.ccra.tw /opt/relief.ccra.tw /opt/relief-preview /opt/esign.ccra.tw /opt/church-census-demo /var/backups -/etc/relief -/etc/esign -/etc/glpi -/etc/zabbix -/var/lib/relief -/var/lib/esign -/var/lib/glpi -/var/lib/postgresql -/var/lib/glpi-agent $G/state-template" \
     -p Environment=ITCCRA_GATE=1 -p RuntimeMaxSec=1500 \
     sh "$W/t/deploy/run_tests.sh" "$W/t" >> "$LOG" 2>&1
 rc=$?
