@@ -65,6 +65,32 @@ ok(strpos($e4, '都已裝 GLPI') === false && strpos($e4, '缺少 Entra 台數')
 $e5 = pcinv_render(['glpi' => [], 'entra_total' => 10, 'entra_recent30' => 1, 'not_in_glpi_recent30' => ['A', 'B']], '', $now);
 ok(strpos($e5, '前後不一致') !== false, '未裝台數大於登入台數：標不一致');
 
+echo "JSON 清單與物件要分清楚（大沈 12/09 複審 23dc83f）\n";
+$base = '"entra_total":9,"entra_recent30":4';
+file_put_contents($f, '{"glpi":[],' . $base . ',"not_in_glpi_recent30":{}}');
+[$d, $w] = pcinv_data($f, filemtime($f) + 60);
+$o1 = pcinv_render($d, $w, $now);
+ok(is_array($d) && strpos($o1, '都已裝 GLPI') === false && strpos($o1, '未裝 GLPI 清單格式不對') !== false, '未裝清單是空物件 {}：標格式不對，不說都已裝');
+file_put_contents($f, '{"glpi":[],' . $base . ',"not_in_glpi_recent30":{"a":"X"}}');
+[$d, $w] = pcinv_data($f, filemtime($f) + 60);
+$o2 = pcinv_render($d, $w, $now);
+ok(strpos($o2, '都已裝 GLPI') === false && strpos($o2, '未裝 GLPI 清單格式不對') !== false && strpos($o2, '<td>X</td>') === false, '未裝清單是非空物件：標格式不對、不把物件值當成列');
+file_put_contents($f, '{"glpi":[],' . $base . ',"not_in_glpi_recent30":[]}');
+[$d, $w] = pcinv_data($f, filemtime($f) + 60);
+$o3 = pcinv_render($d, $w, $now);
+ok(strpos($o3, '都已裝 GLPI') !== false && strpos($o3, '不完整') === false, '對照組：真的空清單 [] 才說都已裝');
+file_put_contents($f, '{"glpi":{},' . $base . ',"not_in_glpi_recent30":[]}');
+[$d, $w] = pcinv_data($f, filemtime($f) + 60);
+ok($d === null && strpos($w, '格式不對') !== false, 'glpi 是空物件 {}：當成格式不對');
+file_put_contents($f, '{"glpi":{"x":{"name":"PC丙"}},' . $base . ',"not_in_glpi_recent30":[]}');
+[$d, $w] = pcinv_data($f, filemtime($f) + 60);
+ok($d === null && strpos($w, '格式不對') !== false, 'glpi 是非空物件：當成格式不對');
+file_put_contents($f, '[1,2]');
+[$d, $w] = pcinv_data($f, filemtime($f) + 60);
+ok($d === null && strpos($w, '格式不對') !== false, '整個檔是陣列不是物件：格式不對');
+$o4 = pcinv_render(['glpi' => [], 'entra_total' => 9, 'entra_recent30' => 4, 'not_in_glpi_recent30' => ['k' => 'X']], '', $now);
+ok(strpos($o4, '未裝 GLPI 清單格式不對') !== false, '直接給 PHP 關聯陣列：同樣當成格式不對');
+
 echo "次頁與入口\n";
 $ops = file_get_contents("$SITE/ops/index.php");
 $pc = file_get_contents("$SITE/ops/pc.php");

@@ -14,10 +14,24 @@ function pc_h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function pcinv_data($file = PCINV_FILE, $now = null) {
     $now = $now ?? time();
     if (!is_file($file)) return [null, '還沒有個人電腦資料（本機彙整排程尚未推送）。'];
-    $d = json_decode((string)@file_get_contents($file), true);
-    if (!is_array($d) || !isset($d['glpi']) || !is_array($d['glpi'])) return [null, '個人電腦資料格式不對。'];
+    $raw = (string)@file_get_contents($file);
+    $d = json_decode($raw, true);
+    // 大沈 12/09 複審：json_decode(..., true) 會把 {} 解成空陣列，分不出「空清單」與「空物件」。
+    // 另以物件模式再解一次，記下兩個清單欄位在 JSON 裡是不是真的陣列（list），供後面判斷。
+    $o = json_decode($raw, false);
+    if (!is_array($d) || !is_object($o)) return [null, '個人電腦資料格式不對。'];
+    $d['__list'] = [];
+    foreach (['glpi', 'not_in_glpi_recent30'] as $k)
+        if (property_exists($o, $k)) $d['__list'][$k] = is_array($o->$k);
+    if (!isset($d['glpi']) || !pc_is_list($d, 'glpi')) return [null, '個人電腦資料格式不對。'];
     $age = $now - (int)@filemtime($file);
     return [$d, $age > PCINV_STALE ? '個人電腦資料超過兩天沒有更新（本機排程可能停了）。' : ''];
+}
+
+/** 欄位是不是 JSON 陣列（list）。由 pcinv_data 讀檔時記在 __list；直接給 PHP 陣列時（測試）看 array_is_list。 */
+function pc_is_list($d, $k) {
+    if (isset($d['__list'][$k])) return $d['__list'][$k] && is_array($d[$k] ?? null);
+    return is_array($d[$k] ?? null) && array_is_list($d[$k]);
 }
 
 /** MB → 「8 GB」「1.5 TB」；0 或缺值回「—」 */
@@ -34,11 +48,11 @@ function pc_size($mb) {
 function pc_missing_rows($d) {
     $probs = [];
     if (!array_key_exists('not_in_glpi_recent30', $d)) $probs[] = '缺少未裝 GLPI 清單';
-    elseif (!is_array($d['not_in_glpi_recent30'])) $probs[] = '未裝 GLPI 清單格式不對';
+    elseif (!pc_is_list($d, 'not_in_glpi_recent30')) $probs[] = '未裝 GLPI 清單格式不對';   // 大沈 12/09 複審：{} 與非空物件都不是清單
     foreach (['entra_total', 'entra_recent30'] as $k)
         if (!isset($d[$k]) || !is_int($d[$k])) { $probs[] = '缺少 Entra 台數'; break; }
     $out = []; $bad = 0;
-    foreach (is_array($d['not_in_glpi_recent30'] ?? null) ? $d['not_in_glpi_recent30'] : [] as $x) {
+    foreach (pc_is_list($d, 'not_in_glpi_recent30') ? $d['not_in_glpi_recent30'] : [] as $x) {
         if (is_string($x) && $x !== '') $out[] = ['name' => $x, 'os' => '', 'last_signin' => ''];
         elseif (is_array($x) && isset($x['name']) && is_string($x['name']) && $x['name'] !== '')
             $out[] = ['name' => $x['name'], 'os' => (string)($x['os'] ?? ''), 'last_signin' => (string)($x['last_signin'] ?? '')];
