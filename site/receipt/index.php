@@ -805,7 +805,7 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
     $picked = $refillOne ? array_map('strval', (array)($o1['pick'] ?? [])) : array_map(fn($it) => (string)(int)$it['id'], $items);
     $iMap = rcpt_item_map($items); ?>
 <input type="hidden" name="itab" value="1">
-<h3 style="margin:12px 0 4px;font-size:1em">品項 <small>勾選這位捐贈者的品項，數量可以改；勾兩項以上會開成一張多品項收據</small></h3>
+<h3 style="margin:12px 0 4px;font-size:1em">收據品項 <small>勾選這位捐贈者的品項，數量可以改；勾兩項以上會開成一張多品項收據</small></h3>
 <div class="tbl"><table class="rows"><tr class="hd"><th>要</th><th>收據品名</th><th class="n">數量（份）</th><th>單位</th></tr>
 <?php foreach ($items as $it): $k = (int)$it['id']; $nm = rcpt_receipt_name($it); $dq = rcpt_default_qty($it['qty'] ?? ''); $okp = rcpt_item_printable($iMap, $it); ?>
 <tr<?= $okp ? '' : ' class="bad"' ?>><td data-l="要"><input type="checkbox" name="pick[]" value="<?= $k ?>" id="pk<?= $k ?>"<?= $okp && in_array((string)$k, $picked, true) ? ' checked' : '' ?><?= $okp ? '' : ' disabled' ?>></td>
@@ -823,7 +823,7 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 </section>
 <?php if ($b['track'] === '食' && $rows):   // 12/07 第七項：品名對照與一鍵更新（只限未配號批次；後端另擋有收據編號的批次）
     $psum = rcpt_product_summary($d, $id); $pNeed = array_filter($psum, fn($q) => $q['to'] !== null && $q['to'] !== $q['product']); ?>
-<section class="panel" id="rename"><h2>品名對照 <small>清單上的品名對到哪一個進貨明細；可以一鍵換成收據品名</small></h2>
+<section class="panel" id="rename"><h2>匯入品名對照 <small>清單上的品名對到哪一個進貨明細；可以一鍵換成收據品名</small></h2>
 <div class="tbl"><table class="rows"><tr class="hd"><th>清單上的品名</th><th class="n">列數</th><th>對到的收據品名</th></tr>
 <?php foreach ($psum as $ps): ?><tr class="<?= $ps['to'] === null ? 'bad' : '' ?>"><td data-l="清單上的品名"><?= $ps['product'] !== '' ? h($ps['product']) : '<small>（空白）</small>' ?></td><td data-l="列數" class="n"><?= (int)$ps['n'] ?></td>
 <td data-l="對到的收據品名"><?= $ps['to'] === null ? '<span class="chip warn">對不到進貨明細</span>' : ($ps['to'] === $ps['product'] ? '<span class="chip ok">已是收據品名</span>' : '→ ' . h($ps['to'])) ?></td></tr>
