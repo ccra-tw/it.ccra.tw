@@ -93,7 +93,18 @@ $o = req($E, ['a' => 'batch', 'id' => $bid], 'POST', ['csrf' => $csrf($E), 'do' 
 ok((int)$d->query("SELECT count(*) FROM donation WHERE batch_id=$bid")->fetchColumn() === 2, '匯入 2 筆' . ((int)$d->query("SELECT count(*) FROM donation WHERE batch_id=$bid")->fetchColumn() === 2 ? '' : '：' . substr(strip_tags($o), 0, 300)));
 ok($d->query("SELECT send FROM donation WHERE batch_id=$bid AND order_no='O-2'")->fetchColumn() === false, '收據 N 照檔案帶入');
 $p = req($E, ['a' => 'batch', 'id' => $bid]);
-ok(preg_match('#<small>數量合計</small><b>3</b>#u', $p) && str_contains($p, '與進貨單相符'), '數量合計 3 且顯示「與進貨單相符」（11/18 介面改版：數字卡＋狀態標籤）');
+ok(preg_match('#<small>收據數量合計</small><b>3</b>#u', $p) && str_contains($p, '與進貨單總數相符（只比總數'), '收據數量合計 3 且顯示「與進貨單合計相符」（11/18 介面改版；12/10 繁英姊改名）');
+// 12/10 繁英姊：比對用進貨單各品項加總（舊版取最大值，多品項時會誤判相符），不符要標出差多少
+$biOrig = $d->query("SELECT id, qty FROM batch_item WHERE batch_id=$bid")->fetchAll(PDO::FETCH_KEY_PAIR);
+$d->exec("INSERT INTO batch_item (batch_id, code, name, qty, unit) VALUES ($bid, 'TQ', '測試加品', 1, '箱')");
+$pq = req($E, ['a' => 'batch', 'id' => $bid]);
+ok(str_contains($pq, '進貨單總數 ' . ((float)$d->query("SELECT sum(qty) FROM batch_item WHERE batch_id=$bid")->fetchColumn() + 0) . '，收據少 ') && !str_contains($pq, '與進貨單總數相符'), '多品項：比對用進貨單加總，收據較少時標「收據少 N」');
+$d->exec("UPDATE batch_item SET qty = 0 WHERE batch_id=$bid AND code <> 'TQ'");
+$d->exec("UPDATE batch_item SET qty = 2 WHERE batch_id=$bid AND code = 'TQ'");
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '進貨單總數 2，收據多 1（只比總數）'), '收據較多時標「收據多 N」');
+$d->exec("DELETE FROM batch_item WHERE batch_id=$bid AND code = 'TQ'");
+foreach ($biOrig as $k => $v) $d->prepare('UPDATE batch_item SET qty = ? WHERE id = ?')->execute([$v, $k]);
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '與進貨單總數相符'), '還原後回到相符');
 
 echo "匯入（平台原始檔，經地址整理程式）\n";
 req($E, ['a' => 'new'], 'POST', ['csrf' => $csrf($E), 'do' => 'save_batch', 'source' => '家庭雲端', 'in_date' => '115/09/20', 'items' => 'F01,生活用品,2,箱,100']);
@@ -734,8 +745,8 @@ ok($d->query("SELECT receipt_no FROM donation WHERE id = {$rf[1]}")->fetchColumn
 // 大沈審 8bdd23b：批次清單的筆數／數量要和明細頁一致（作廢不算、有品項加總各項）
 $recon = function (int $bid) use ($E) {
     $l = req($E, ['a' => 'list']); $b = req($E, ['a' => 'batch', 'id' => $bid]);
-    preg_match('/a=batch&id=' . $bid . '".*?data-l="筆數">(\d+)<.*?data-l="數量">(\d+)</s', $l, $x);
-    preg_match('/筆數<\/small><b>(\d+)<.*?數量合計<\/small><b>(\d+)</s', $b, $y);
+    preg_match('/a=batch&id=' . $bid . '".*?data-l="筆數">(\d+)<.*?data-l="收據數量">(\d+)</s', $l, $x);
+    preg_match('/筆數<\/small><b>(\d+)<.*?收據數量合計<\/small><b>(\d+)</s', $b, $y);
     return ($x && $y && $x[1] === $y[1] && $x[2] === $y[2]) ? [(int)$x[1], (int)$x[2]] : ['清單' => $x ? [$x[1], $x[2]] : null, '明細' => $y ? [$y[1], $y[2]] : null];
 };
 $rc0 = $recon($bf); $q3 = (int)$d->query("SELECT qty FROM donation WHERE id = {$rf[3]}")->fetchColumn();
@@ -802,12 +813,31 @@ $r3 = $d->query("SELECT product, qty FROM donation WHERE batch_id = $bk ORDER BY
 ok($r3['product'] === '進貨甲' && (int)$r3['qty'] === 1, '只用另加：進貨品名也收，數量空白當 1');
 ok(str_contains((string)$d->query("SELECT detail FROM audit WHERE batch_id = $bk AND action = 'add_row' ORDER BY id LIMIT 1")->fetchColumn(), '愛心餐盒'), '稽核紀錄寫明品項');
 
-echo "整批填品名：未填單位的進貨明細（大沈 b4ceb18 審查）\n";
+echo "整批套用收據品項（12/10 繁英姊：取代整批填品名；勾選列或全部列、單品項或多品項）\n";
 $pg2 = req($E, ['a' => 'batch', 'id' => $bk]);
-ok((bool)preg_match('/<option value="' . $iC . '" disabled>進貨丙（未填單位）/', $pg2) && str_contains($pg2, '還沒填單位（或名稱重複），不能拿來整批填'), '整批填名選單：未填單位的選項不能選、有提示');
-$d->exec("UPDATE donation SET product = '' WHERE batch_id = $bk AND id = {$r2b['id']}");
-$fr = req($E, ['a' => 'batch', 'id' => $bk], 'POST', ['csrf' => $csrf($E), 'do' => 'bulk_fill', 'item' => (string)$iC, 'fill_mode' => 'blank']);
-ok(str_contains($fr, '還沒填單位') && $d->query("SELECT product FROM donation WHERE id = {$r2b['id']}")->fetchColumn() === '', '偽造送出未填單位的品項：擋下、沒有寫入');
+ok(str_contains($pg2, 'id="bulkitems"') && str_contains($pg2, 'value="bulk_items"') && !str_contains($pg2, 'value="bulk_fill"') && !str_contains($pg2, '整批填入'), '批次頁有「整批套用收據品項」、舊的整批填入已拿掉');
+ok((bool)preg_match('/id="bk' . $iC . '"[^>]*disabled/', $pg2), '未填單位的進貨明細：不能勾');
+ok(str_contains($pg2, 'id="bkAll"') && str_contains($pg2, 'form="bulkItemsForm" name="rids[]" value="' . $r2b['id'] . '"'), '清單「#」欄有全選與逐列勾選框');
+$bulk = fn($x) => req($E, ['a' => 'batch', 'id' => $bk], 'POST', array_merge(['csrf' => $csrf($E), 'do' => 'bulk_items'], $x));
+$itemsOf = fn($rid) => $d->query("SELECT string_agg(product || '×' || qty, ',' ORDER BY sort, id) FROM donation_item WHERE donation_id = $rid")->fetchColumn();
+$ids = array_map('intval', $d->query("SELECT id FROM donation WHERE batch_id = $bk AND NOT void AND receipt_no IS NULL ORDER BY row_no")->fetchAll(PDO::FETCH_COLUMN));
+$snapAll = fn() => $d->query("SELECT string_agg(dn.id || ':' || dn.product || '×' || dn.qty || COALESCE((SELECT string_agg(di.product || '×' || di.qty, ',' ORDER BY di.sort, di.id) FROM donation_item di WHERE di.donation_id = dn.id), ''), '|' ORDER BY dn.id) FROM donation dn WHERE dn.batch_id = $bk")->fetchColumn();
+$bulk(['pick' => [(string)$iA, (string)$iB], 'pqty' => [$iA => '2', $iB => '1'], 'scope' => 'picked', 'rids' => [(string)$r2b['id']]]);
+ok($itemsOf($r2b['id']) === '愛心餐盒×2,進貨乙×1', '勾一列套兩個品項：那一列變多品項（數量照填的）' . ' ' . $itemsOf($r2b['id']));
+$before = $snapAll();
+ok(str_contains($bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '1'], 'scope' => 'picked']), '請先在清單上勾選') && $snapAll() === $before, '沒勾列又不是全部：擋下、沒改');
+ok(str_contains($bulk(['pick' => [(string)$iC], 'pqty' => [$iC => '1'], 'scope' => 'all']), '還沒填單位') && $snapAll() === $before, '偽造送出未填單位的品項：擋下、沒有寫入');
+// 大沈 12/10 審查第 1 項：「全部列」帶開頁簽章；沒帶或過期就拒絕
+preg_match('#name="open_sig" value="([0-9a-f]{64})"#', req($E, ['a' => 'batch', 'id' => $bk]), $mSig);
+ok(!empty($mSig[1]), '整批套用表單帶開頁簽章');
+ok(str_contains($bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all']), '開頁之後清單有變動') && $snapAll() === $before, '全部列沒帶簽章：擋下、沒改');
+ok(str_contains($bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all', 'open_sig' => str_repeat('0', 64)]), '開頁之後清單有變動') && $snapAll() === $before, '全部列簽章過期：擋下、沒改');
+$pgSel = req($E, ['a' => 'batch', 'id' => $bk]);
+ok(preg_match('#<section class="panel" id="bulkitems">.*id="bkAll".*</section>#su', $pgSel) && !preg_match('#<th>[^<]*<label[^>]*><input type="checkbox" id="bkAll"#u', $pgSel), '「全選本頁」在整批套用區，不在清單表頭（手機版表頭隱藏）');
+$bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all', 'open_sig' => $mSig[1]]);
+$after = $d->query("SELECT count(*) FILTER (WHERE product = '愛心餐盒' AND qty = 4 AND NOT EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = donation.id)), count(*) FROM donation WHERE batch_id = $bk AND NOT void AND receipt_no IS NULL")->fetch(PDO::FETCH_NUM);
+ok((int)$after[0] === (int)$after[1] && (int)$after[1] === count($ids), '全部列套一個品項：全部回到單品項愛心餐盒×4（含原本多品項的列）');
+ok(str_contains((string)$d->query("SELECT detail FROM audit WHERE batch_id = $bk AND action = 'bulk_items' ORDER BY id DESC LIMIT 1")->fetchColumn(), '全部列'), '稽核紀錄寫明套用範圍');
 
 @unlink($tmp);
 echo $fail ? "❌ 失敗 {$fail}／{$n}\n" : "✅ 全部通過 {$n} 項\n";
