@@ -398,43 +398,49 @@ function rcpt_product_summary(PDO $d, int $batchId): array {
     return $out;
 }
 
-// 12/08 業務單位（B 批）：整批統一填品名——名單沒有品項欄（或品項空白）時，選一個進貨明細，把整批的品名一次填成它的收據品名。
-// $mode：'blank'＝只填品名空白的列（預設，不動已有品名的列）；'all'＝單品項的列全部改成這個品名。
-// 多品項收據（有 donation_item 明細）一律不動，回傳略過數。限制與一鍵更新品名相同：未配號、整批沒有任何收據編號、食字軌；同一交易、持批次列鎖。
-// 回傳 ['rows' => 改了幾列, 'skipped_multi' => 略過的多品項列數, 'to' => 填入的品名]
-function rcpt_bulk_fill(PDO $d, int $batchId, int $itemId, string $mode, string $who): array {
-    if (!in_array($mode, ['blank', 'all'], true)) throw new InvalidArgumentException('bad mode');
+// 12/10 繁英姊：整批套用收據品項（取代 12/08「整批統一填品名」）——上面勾好的品項與數量（rcpt_pick_items 的結果），
+// 一次套到清單上勾選的列（$rowIds）或全部列（$rowIds === null）。只勾一項＝單品項，兩項以上＝多品項；數量一律照勾選時填的，不保留各列原本的。
+// 限制：食字軌、草稿（持批次列鎖，與配號同一把）；指定的列必須屬於這一批、沒作廢、沒有收據編號，任何一列不符就整個拒絕、什麼都不改。
+// 品名與單位在鎖內用進貨明細 ID 回查（rcpt_pick_resolve，與單筆輸入同一套）。回傳 ['rows' => 套用幾列, 'items' => 套用的品項清單]
+function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, string $who): array {
     $d->beginTransaction();
     try {
-        $s0 = $d->prepare('SELECT * FROM batch WHERE id = ? FOR UPDATE'); $s0->execute([$batchId]);
-        $b = $s0->fetch(PDO::FETCH_ASSOC);
-        if (!$b) throw new RuntimeException('找不到批次');
-        $c = $d->prepare('SELECT count(*) FROM donation WHERE batch_id = ? AND receipt_no IS NOT NULL'); $c->execute([$batchId]);
-        $issued = (int)$c->fetchColumn();
-        if ($b['status'] !== 'draft' || $issued > 0) throw new RuntimeException('這一批已經有 ' . $issued . ' 張收據編號，不能整批填品名（已開的收據要逐筆修改，才會留下改前改後紀錄）。這次沒有改任何一列。');
-        if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品名，這一批不需要填品名');
-        $it = null; $bItems = rcpt_batch_items($d, $batchId);
-        foreach ($bItems as $x) if ((int)$x['id'] === $itemId) $it = $x;
-        if (!$it) throw new RuntimeException('請先選一個這一批的進貨明細');
-        $to = rcpt_receipt_name($it);
-        if ($to === '') throw new RuntimeException('這個進貨明細沒有品名');
-        // 大沈 b4ceb18 審查：寫入前用配號同一套檢核（rcpt_match_item 對回同一品項、有單位），否則填完仍過不了配號
-        if (!rcpt_item_printable(rcpt_item_map($bItems), $it))
-            throw new RuntimeException('「' . $to . '」還沒填單位（或名稱同時對到其他進貨品項），填了也過不了配號；請先在「編輯批次資料」的產品明細補上單位。這次沒有改任何一列。');
-        $multi = $d->prepare('SELECT count(*) FROM donation dn WHERE dn.batch_id = ? AND NOT dn.void AND EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = dn.id)');
-        $multi->execute([$batchId]);
-        $skipped = (int)$multi->fetchColumn();
-        $u = $d->prepare("UPDATE donation dn SET product = ?, updated_by = ?, updated_at = now()
-                          WHERE dn.batch_id = ? AND NOT dn.void AND dn.product <> ?
-                            AND NOT EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = dn.id)"
-                          . ($mode === 'blank' ? " AND btrim(dn.product) = ''" : ''));
-        $u->execute([$to, $who, $batchId, $to]);
-        $n = $u->rowCount();
-        rcpt_audit($d, $who, 'bulk_fill', $batchId, '整批填品名（' . ($mode === 'blank' ? '只填空白' : '全部') . '）：' . $n . ' 列 → ' . $to . ($skipped ? '；多品項 ' . $skipped . ' 列未動' : ''));
+        $b = rcpt_lock_draft($d, $batchId);
+        if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品項，這一批不需要套用');
+        $pick = rcpt_pick_resolve($d, $batchId, $raw);
+        $all = $d->prepare('SELECT id, row_no, receipt_no, void FROM donation WHERE batch_id = ? ORDER BY row_no FOR UPDATE'); $all->execute([$batchId]);
+        $byId = [];
+        foreach ($all as $r) $byId[(int)$r['id']] = $r;
+        if ($rowIds === null) {
+            $targets = array_values(array_filter($byId, fn($r) => !$r['void'] && $r['receipt_no'] === null));
+        } else {
+            $ids = array_values(array_unique(array_map('intval', $rowIds)));
+            if (!$ids) throw new RuntimeException('請先在清單上勾選要套用的列（或選「全部列」）');
+            $targets = [];
+            foreach ($ids as $rid) {
+                $r = $byId[$rid] ?? null;
+                if (!$r) throw new RuntimeException('勾選的列不在這一批（頁面可能已過期，請重新整理後再勾選）。這次沒有改任何一列。');
+                if ($r['void']) throw new RuntimeException("第 {$r['row_no']} 列已作廢，不能套用。這次沒有改任何一列。");
+                if ($r['receipt_no'] !== null) throw new RuntimeException("第 {$r['row_no']} 列已經配號（{$r['receipt_no']}），要逐筆修改。這次沒有改任何一列。");
+                $targets[] = $r;
+            }
+        }
+        if (!$targets) throw new RuntimeException('這一批沒有可以套用的列');
+        $del = $d->prepare('DELETE FROM donation_item WHERE donation_id = ?');
+        $ins = $d->prepare('INSERT INTO donation_item (donation_id, product, qty, sort) VALUES (?,?,?,?)');
+        $up = $d->prepare('UPDATE donation SET product = ?, qty = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?');
+        foreach ($targets as $r) {
+            $rid = (int)$r['id'];
+            $del->execute([$rid]);
+            if (count($pick) > 1) foreach ($pick as $k => $it) $ins->execute([$rid, $it['product'], $it['qty'], $k]);
+            $up->execute([$pick[0]['product'], $pick[0]['qty'], $who, $rid, $batchId]);   // 第一項同步在 donation（同單筆輸入、品項頁）
+        }
+        rcpt_audit($d, $who, 'bulk_items', $batchId, '整批套用收據品項（' . ($rowIds === null ? '全部列' : '勾選的列') . '）：' . count($targets) . ' 列 → ' . rcpt_items_text($pick)
+            . '；列號 ' . implode(',', array_map(fn($r) => (int)$r['row_no'], array_slice($targets, 0, 200))) . (count($targets) > 200 ? '…' : ''));
         $d->commit();
-        return ['rows' => $n, 'skipped_multi' => $skipped, 'to' => $to];
+        return ['rows' => count($targets), 'items' => $pick];
     } catch (Throwable $e) {
-        $d->rollBack();
+        if ($d->inTransaction()) $d->rollBack();
         throw $e;
     }
 }
