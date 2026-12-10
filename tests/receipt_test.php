@@ -103,12 +103,13 @@ if (($argv[2] ?? '') === 'db') {
     $d->prepare("INSERT INTO donation_item (donation_id, product, qty) VALUES (?, '舊品項', 1), (?, '另一項', 2)")->execute([$rid(4), $rid(4)]);
     $state = fn() => $d->query("SELECT string_agg(dn.row_no || ':' || dn.product || '×' || dn.qty || '[' || COALESCE((SELECT string_agg(di.product || '×' || di.qty, ',' ORDER BY di.sort, di.id) FROM donation_item di WHERE di.donation_id = dn.id), '') || ']', '|' ORDER BY dn.row_no) FROM donation dn WHERE dn.batch_id = $k")->fetchColumn();
     $two = [['item' => $kit, 'qty' => '2'], ['item' => $box, 'qty' => '3']];
+    $sig = fn() => rcpt_open_sig($d->query("SELECT id, void, receipt_no FROM donation WHERE batch_id = $k")->fetchAll());
     $r = rcpt_bulk_items($d, $k, [$rid(1), $rid(2)], $two, 't@x');
     ok($r['rows'] === 2 && count($r['items']) === 2, '勾選 2 列套 2 個品項：回報 2 列');
     ok($state() === '1:2026愛無限救助民生包×2[2026愛無限救助民生包×2,餐盒×3]|2:2026愛無限救助民生包×2[2026愛無限救助民生包×2,餐盒×3]|3:別的品名×1[]|4:舊品項×1[舊品項×1,另一項×2]', '勾選的列變多品項（品名用收據品名、數量照填的），沒勾的列不動');
     $r = rcpt_bulk_items($d, $k, [$rid(4), $rid(1)], [['item' => $box, 'qty' => '5']], 't@x');
     ok($r['rows'] === 2 && str_starts_with(explode('|', $state())[0], '1:餐盒×5[]') && str_ends_with($state(), '|4:餐盒×5[]'), '只勾一項：多品項的列回到單品項（明細清掉、數量照填的）');
-    $r = rcpt_bulk_items($d, $k, null, $two, 't@x');
+    $r = rcpt_bulk_items($d, $k, null, $two, 't@x', $sig());
     ok($r['rows'] === 4 && substr_count($state(), '[2026愛無限救助民生包×2,餐盒×3]') === 4, '全部列：4 列都套用');
     ok((int)$d->query("SELECT count(*) FROM audit WHERE batch_id = $k AND action = 'bulk_items'")->fetchColumn() === 3, '每次都留稽核紀錄');
     $snap = $state();
@@ -118,18 +119,30 @@ if (($argv[2] ?? '') === 'db') {
     ok(throws(fn() => rcpt_bulk_items($d, $k, [$rid(1)], [['item' => $box, 'qty' => '1.5']], 't@x')) && $state() === $snap, '數量是小數：擋下');
     $d->prepare("INSERT INTO batch_item (batch_id, name, qty, unit) VALUES (?, '無單位品', 1, '')")->execute([$k]);
     $noUnit = (int)$d->lastInsertId();
-    ok(throws(fn() => rcpt_bulk_items($d, $k, null, [['item' => $noUnit, 'qty' => '1']], 't@x')) && $state() === $snap, '未填單位的進貨明細：擋下、整批沒改');
+    ok(throws(fn() => rcpt_bulk_items($d, $k, null, [['item' => $noUnit, 'qty' => '1']], 't@x', $sig())) && $state() === $snap, '未填單位的進貨明細：擋下、整批沒改');
     $d->prepare('DELETE FROM batch_item WHERE id = ?')->execute([$noUnit]);
     $d->exec("UPDATE donation SET void = true WHERE id = " . $rid(3));
     ok(throws(fn() => rcpt_bulk_items($d, $k, [$rid(1), $rid(3)], [['item' => $box, 'qty' => '1']], 't@x')) && $state() === $snap, '勾到作廢的列：整個拒絕');
-    $r = rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '7']], 't@x');
+    $r = rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '7']], 't@x', $sig());
     ok($r['rows'] === 3 && str_contains($state(), '3:2026愛無限救助民生包×2[2026愛無限救助民生包×2,餐盒×3]'), '全部列：略過作廢的列');
     $d->exec("UPDATE donation SET void = false WHERE id = " . $rid(3));
     $d->exec("UPDATE donation SET receipt_no = '食(115)09209999', seq = 9999 WHERE batch_id = $k AND row_no = 1");
     $snap = $state();
     ok(throws(fn() => rcpt_bulk_items($d, $k, [$rid(1), $rid(2)], [['item' => $box, 'qty' => '1']], 't@x')) && $state() === $snap, '勾到已有收據編號的列：整個拒絕、什麼都沒改');
-    ok(rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '1']], 't@x')['rows'] === 3 && str_starts_with($state(), '1:餐盒×7[]'), '全部列：略過已有收據編號的列');
+    ok(rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '1']], 't@x', $sig())['rows'] === 3 && str_starts_with($state(), '1:餐盒×7[]'), '全部列：略過已有收據編號的列');
     ok(throws(fn() => rcpt_bulk_items($d, $a, null, [['item' => $box, 'qty' => '1']], 't@x')), '已配號批次：擋下');
+    // 大沈 12/10 審查第 1 項：開頁確認的範圍在送出前被別的視窗改了，要整個拒絕
+    $snap = $state(); $old = $sig();
+    ok(throws(fn() => rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '1']], 't@x')) && $state() === $snap, '全部列沒帶開頁簽章：擋下');
+    ok(throws(fn() => rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '1']], 't@x', 'x')) && $state() === $snap, '全部列簽章不對：擋下');
+    $ins->execute([$k, 5, '戊', '']);   // 第二個視窗追加一列
+    $snap = $state();
+    ok(throws(fn() => rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '2']], 't@x', $old)) && $state() === $snap, '開頁後另一視窗追加一列：拒絕、什麼都沒改');
+    $d->exec("UPDATE donation SET void = true WHERE id = " . $rid(2));   // 再作廢一列 → 未配號列數與開頁時相同，但不是同一組
+    ok(count(array_filter($d->query("SELECT void, receipt_no FROM donation WHERE batch_id = $k")->fetchAll(), fn($r) => !$r['void'] && $r['receipt_no'] === null)) === 3, '（前提）未配號列數回到開頁時的 3 筆');
+    $snap = $state();
+    ok(throws(fn() => rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '2']], 't@x', $old)) && $state() === $snap, '等量互換（加一列、作廢一列）：拒絕、什麼都沒改');
+    ok(rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '2']], 't@x', $sig())['rows'] === 3, '重新整理拿到新簽章：套用 3 列');
     $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('ibon','物','T009','2026-09-20','t@x')")->execute();
     $w = (int)$d->lastInsertId();
     $d->prepare("INSERT INTO batch_item (batch_id, name, unit) VALUES (?, '物品', '件')")->execute([$w]);

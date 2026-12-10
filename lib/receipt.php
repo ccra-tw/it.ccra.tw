@@ -402,7 +402,16 @@ function rcpt_product_summary(PDO $d, int $batchId): array {
 // 一次套到清單上勾選的列（$rowIds）或全部列（$rowIds === null）。只勾一項＝單品項，兩項以上＝多品項；數量一律照勾選時填的，不保留各列原本的。
 // 限制：食字軌、草稿（持批次列鎖，與配號同一把）；指定的列必須屬於這一批、沒作廢、沒有收據編號，任何一列不符就整個拒絕、什麼都不改。
 // 品名與單位在鎖內用進貨明細 ID 回查（rcpt_pick_resolve，與單筆輸入同一套）。回傳 ['rows' => 套用幾列, 'items' => 套用的品項清單]
-function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, string $who): array {
+// 大沈 12/10 審查第 1 項：「全部未配號列」要比對開頁時確認的那一組列——只比筆數擋不住「另一視窗加一列、作廢一列」這種等量互換。
+// 簽章＝未作廢、未配號列的 id 排序後雜湊；頁面送出開頁時算的，交易內重算，對不上就整個拒絕。
+function rcpt_open_sig(iterable $rows): string {
+    $ids = [];
+    foreach ($rows as $r) if (!$r['void'] && $r['receipt_no'] === null) $ids[] = (int)$r['id'];
+    sort($ids);
+    return hash('sha256', implode(',', $ids));
+}
+
+function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, string $who, ?string $expectSig = null): array {
     $d->beginTransaction();
     try {
         $b = rcpt_lock_draft($d, $batchId);
@@ -413,6 +422,8 @@ function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, strin
         foreach ($all as $r) $byId[(int)$r['id']] = $r;
         if ($rowIds === null) {
             $targets = array_values(array_filter($byId, fn($r) => !$r['void'] && $r['receipt_no'] === null));
+            if ($expectSig === null || !hash_equals(rcpt_open_sig($targets), $expectSig))
+                throw new RuntimeException('開頁之後清單有變動（現在還沒配號的列共 ' . count($targets) . ' 筆，和您確認時的不是同一組），請重新整理、確認範圍後再套用。這次沒有改任何一列。');
         } else {
             $ids = array_values(array_unique(array_map('intval', $rowIds)));
             if (!$ids) throw new RuntimeException('請先在清單上勾選要套用的列（或選「全部列」）');

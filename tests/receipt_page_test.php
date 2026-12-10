@@ -93,18 +93,18 @@ $o = req($E, ['a' => 'batch', 'id' => $bid], 'POST', ['csrf' => $csrf($E), 'do' 
 ok((int)$d->query("SELECT count(*) FROM donation WHERE batch_id=$bid")->fetchColumn() === 2, '匯入 2 筆' . ((int)$d->query("SELECT count(*) FROM donation WHERE batch_id=$bid")->fetchColumn() === 2 ? '' : '：' . substr(strip_tags($o), 0, 300)));
 ok($d->query("SELECT send FROM donation WHERE batch_id=$bid AND order_no='O-2'")->fetchColumn() === false, '收據 N 照檔案帶入');
 $p = req($E, ['a' => 'batch', 'id' => $bid]);
-ok(preg_match('#<small>收據數量合計</small><b>3</b>#u', $p) && str_contains($p, '與進貨單合計相符'), '收據數量合計 3 且顯示「與進貨單合計相符」（11/18 介面改版；12/10 繁英姊改名）');
+ok(preg_match('#<small>收據數量合計</small><b>3</b>#u', $p) && str_contains($p, '與進貨單總數相符（只比總數'), '收據數量合計 3 且顯示「與進貨單合計相符」（11/18 介面改版；12/10 繁英姊改名）');
 // 12/10 繁英姊：比對用進貨單各品項加總（舊版取最大值，多品項時會誤判相符），不符要標出差多少
 $biOrig = $d->query("SELECT id, qty FROM batch_item WHERE batch_id=$bid")->fetchAll(PDO::FETCH_KEY_PAIR);
 $d->exec("INSERT INTO batch_item (batch_id, code, name, qty, unit) VALUES ($bid, 'TQ', '測試加品', 1, '箱')");
 $pq = req($E, ['a' => 'batch', 'id' => $bid]);
-ok(str_contains($pq, '進貨單合計 ' . ((float)$d->query("SELECT sum(qty) FROM batch_item WHERE batch_id=$bid")->fetchColumn() + 0) . '，收據少 ') && !str_contains($pq, '與進貨單合計相符'), '多品項：比對用進貨單加總，收據較少時標「收據少 N」');
+ok(str_contains($pq, '進貨單總數 ' . ((float)$d->query("SELECT sum(qty) FROM batch_item WHERE batch_id=$bid")->fetchColumn() + 0) . '，收據少 ') && !str_contains($pq, '與進貨單總數相符'), '多品項：比對用進貨單加總，收據較少時標「收據少 N」');
 $d->exec("UPDATE batch_item SET qty = 0 WHERE batch_id=$bid AND code <> 'TQ'");
 $d->exec("UPDATE batch_item SET qty = 2 WHERE batch_id=$bid AND code = 'TQ'");
-ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '進貨單合計 2，收據多 1'), '收據較多時標「收據多 N」');
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '進貨單總數 2，收據多 1（只比總數）'), '收據較多時標「收據多 N」');
 $d->exec("DELETE FROM batch_item WHERE batch_id=$bid AND code = 'TQ'");
 foreach ($biOrig as $k => $v) $d->prepare('UPDATE batch_item SET qty = ? WHERE id = ?')->execute([$v, $k]);
-ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '與進貨單合計相符'), '還原後回到相符');
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '與進貨單總數相符'), '還原後回到相符');
 
 echo "匯入（平台原始檔，經地址整理程式）\n";
 req($E, ['a' => 'new'], 'POST', ['csrf' => $csrf($E), 'do' => 'save_batch', 'source' => '家庭雲端', 'in_date' => '115/09/20', 'items' => 'F01,生活用品,2,箱,100']);
@@ -827,7 +827,14 @@ ok($itemsOf($r2b['id']) === '愛心餐盒×2,進貨乙×1', '勾一列套兩個�
 $before = $snapAll();
 ok(str_contains($bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '1'], 'scope' => 'picked']), '請先在清單上勾選') && $snapAll() === $before, '沒勾列又不是全部：擋下、沒改');
 ok(str_contains($bulk(['pick' => [(string)$iC], 'pqty' => [$iC => '1'], 'scope' => 'all']), '還沒填單位') && $snapAll() === $before, '偽造送出未填單位的品項：擋下、沒有寫入');
-$bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all']);
+// 大沈 12/10 審查第 1 項：「全部列」帶開頁簽章；沒帶或過期就拒絕
+preg_match('#name="open_sig" value="([0-9a-f]{64})"#', req($E, ['a' => 'batch', 'id' => $bk]), $mSig);
+ok(!empty($mSig[1]), '整批套用表單帶開頁簽章');
+ok(str_contains($bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all']), '開頁之後清單有變動') && $snapAll() === $before, '全部列沒帶簽章：擋下、沒改');
+ok(str_contains($bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all', 'open_sig' => str_repeat('0', 64)]), '開頁之後清單有變動') && $snapAll() === $before, '全部列簽章過期：擋下、沒改');
+$pgSel = req($E, ['a' => 'batch', 'id' => $bk]);
+ok(preg_match('#<section class="panel" id="bulkitems">.*id="bkAll".*</section>#su', $pgSel) && !preg_match('#<th>[^<]*<label[^>]*><input type="checkbox" id="bkAll"#u', $pgSel), '「全選本頁」在整批套用區，不在清單表頭（手機版表頭隱藏）');
+$bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all', 'open_sig' => $mSig[1]]);
 $after = $d->query("SELECT count(*) FILTER (WHERE product = '愛心餐盒' AND qty = 4 AND NOT EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = donation.id)), count(*) FROM donation WHERE batch_id = $bk AND NOT void AND receipt_no IS NULL")->fetch(PDO::FETCH_NUM);
 ok((int)$after[0] === (int)$after[1] && (int)$after[1] === count($ids), '全部列套一個品項：全部回到單品項愛心餐盒×4（含原本多品項的列）');
 ok(str_contains((string)$d->query("SELECT detail FROM audit WHERE batch_id = $bk AND action = 'bulk_items' ORDER BY id DESC LIMIT 1")->fetchColumn(), '全部列'), '稽核紀錄寫明套用範圍');

@@ -452,7 +452,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($do === 'bulk_items') {    // 12/10 繁英姊：整批套用收據品項（取代整批統一填品名）：勾好品項，套到清單勾選的列或全部未配號列
                 $raw = rcpt_pick_items($_POST);
                 $rids = ($_POST['scope'] ?? '') === 'all' ? null : array_map('intval', array_filter((array)($_POST['rids'] ?? []), fn($v) => is_scalar($v) && preg_match('/^[1-9][0-9]{0,9}$/', (string)$v)));
-                $r = rcpt_bulk_items($d, $id, $rids, $raw, $email);
+                $r = rcpt_bulk_items($d, $id, $rids, $raw, $email, $rids === null ? (string)($_POST['open_sig'] ?? '') : null);
                 rc_go("./?a=batch&id=$id" . rc_pq() . "&ok=bitems{$r['rows']}#bulkitems");
             }
             if ($do === 'bulk_rename') {   // 12/07 第七項：未配號批次一鍵把清單品名換成收據品名（整批有任何收據編號就拒絕）
@@ -731,7 +731,7 @@ if ($a === 'items') $head = ['收據品項', '一張食字軌收據可以列好�
 <div class="stats">
   <div class="stat"><small>筆數</small><b><?= count($live) ?></b><?php if ($nVoid): ?><em><span class="chip warn">另作廢 <?= $nVoid ?></span></em><?php endif; ?></div>
   <?php /* 12/10 繁英姊：「數量合計」改名「收據數量合計」以免誤會是進貨數量；比對改用進貨單各品項加總，不符時標出差多少 */ ?>
-  <div class="stat"><small>收據數量合計</small><b><?= $qty ?></b><?php if ($itemQty): $qd = $qty - $itemQty; ?><em><?= abs($qd) > 0.001 ? '<span class="chip warn">進貨單合計 ' . (0 + $itemQty) . '，' . ($qd > 0 ? '收據多 ' : '收據少 ') . (0 + abs($qd)) . '</span>' : '<span class="chip ok">與進貨單合計相符</span>' ?></em><?php endif; ?></div>
+  <div class="stat"><small>收據數量合計</small><b><?= $qty ?></b><?php if ($itemQty): $qd = $qty - $itemQty; ?><em><?= abs($qd) > 0.001 ? '<span class="chip warn">進貨單總數 ' . (0 + $itemQty) . '，' . ($qd > 0 ? '收據多 ' : '收據少 ') . (0 + abs($qd)) . '（只比總數）</span>' : '<span class="chip ok">與進貨單總數相符（只比總數，未逐品項比對）</span>' ?></em><?php endif; ?></div>
   <div class="stat"><small>寄發</small><b><?= $nY ?></b></div>
   <div class="stat"><small>不寄</small><b><?= count($live) - $nY ?></b></div>
 </div>
@@ -837,10 +837,10 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 
 </section>
 <?php endif; ?>
-<?php if ($b['track'] === '食' && $rows && $b['status'] === 'draft' && $canEdit):   /* 12/10 繁英姊：整批套用收據品項（取代整批統一填品名），獨立一區，不論清單品名是否已對照都可以用 */ $bItems = rcpt_batch_items($d, $id); $bMap = rcpt_item_map($bItems); $nOpen = count(array_filter($rows, fn($r) => !$r['void'] && $r['receipt_no'] === null)); ?>
+<?php if ($b['track'] === '食' && $rows && $b['status'] === 'draft' && $canEdit):   /* 12/10 繁英姊：整批套用收據品項（取代整批統一填品名），獨立一區，不論清單品名是否已對照都可以用 */ $bItems = rcpt_batch_items($d, $id); $bMap = rcpt_item_map($bItems); $nOpen = count(array_filter($rows, fn($r) => !$r['void'] && $r['receipt_no'] === null)); $openSig = rcpt_open_sig($rows); ?>
 <section class="panel" id="bulkitems"><h2>整批套用收據品項 <small>勾好品項與數量，一次套到清單上的多筆；只勾一項＝單品項，兩項以上＝多品項</small></h2>
 <form id="bulkItemsForm" method="post" action="./?a=batch&amp;id=<?= $id ?><?= h(rc_pq()) ?>" onsubmit="return rcBulkItems(this)">
-<input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="do" value="bulk_items">
+<input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="do" value="bulk_items"><input type="hidden" name="open_sig" value="<?= h($openSig) ?>">
 <div class="tbl"><table class="rows"><tr class="hd"><th>要</th><th>收據品名</th><th class="n">數量（份）</th><th>單位</th></tr>
 <?php foreach ($bItems as $it): $k = (int)$it['id']; $nm = rcpt_receipt_name($it); $okp = rcpt_item_printable($bMap, $it); ?>
 <tr<?= $okp ? '' : ' class="bad"' ?>><td data-l="要"><input type="checkbox" name="pick[]" value="<?= $k ?>" id="bk<?= $k ?>"<?= $okp ? '' : ' disabled' ?>></td>
@@ -849,7 +849,7 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <td data-l="單位"><?= h((string)($it['unit'] ?? '')) ?></td></tr>
 <?php endforeach; ?></table></div>
 <fieldset style="border:0;padding:0;margin:8px 0 0"><legend class="hint" style="padding:0">套用到：</legend>
-<label><input type="radio" name="scope" value="picked" checked> 清單上勾選的列（在下方清單「#」欄勾選，可全選本頁）<span id="bkCount"></span></label><br>
+<label><input type="radio" name="scope" value="picked" checked> 清單上勾選的列（在下方清單「#」欄勾選）<span id="bkCount"></span></label> <label class="inl"><input type="checkbox" id="bkAll"> 全選本頁</label><br>
 <label><input type="radio" name="scope" value="all"> 全部還沒配號的列（共 <?= $nOpen ?> 筆，含其他頁）</label></fieldset>
 <div class="actions"><button type="submit">整批套用</button><span class="hint">原本的品項會換成上面勾選的品項與數量；已配號、作廢的列不能套用，要逐筆修改。</span></div>
 </form>
@@ -934,7 +934,7 @@ $shown = array_slice($shown, ($pg - 1) * RCPT_PAGE, RCPT_PAGE);
 <?php // 12/07 第一項 a：清單不用左右捲動——欄位上下疊在同一格（收據／訂單編號、抬頭／收件人／統編、寄發／寄出日期），檢核說明限寬換行；表格限高捲動、表頭固定 ?>
 <div class="panel flush"><div class="tbl listwrap">
 <?php $bkSel = $canEdit && $b['track'] === '食' && $b['status'] === 'draft'; /* 12/10 整批套用收據品項：未配號列可勾選 */ ?>
-<table class="rows list"><tr class="hd"><th><?php if ($bkSel): ?><label class="inl" title="全選本頁"><input type="checkbox" id="bkAll" aria-label="全選本頁（整批套用收據品項）"> #</label><?php else: ?>#<?php endif; ?></th><th>收據編號<br>訂單編號</th><th>收據抬頭<br>收件人／統編</th><th>郵遞區號／縣市區<br>地址</th><?php if ($b['track'] === '食'): ?><th>品名</th><?php endif; ?><th class="n">數量</th><th>寄發<br>寄出日期</th><th>檢核說明</th><?php if ($canEdit): ?><th></th><?php endif; ?></tr>
+<table class="rows list"><tr class="hd"><th>#</th><th>收據編號<br>訂單編號</th><th>收據抬頭<br>收件人／統編</th><th>郵遞區號／縣市區<br>地址</th><?php if ($b['track'] === '食'): ?><th>品名</th><?php endif; ?><th class="n">數量</th><th>寄發<br>寄出日期</th><th>檢核說明</th><?php if ($canEdit): ?><th></th><?php endif; ?></tr>
 <?php foreach ($shown as $r): $isDup = isset($dup[$r['order_no']]) || isset($inb[$r['order_no']]); $fid = 'f' . (int)$r['id'];
     $editRow = $canEdit && !$r['void']; $rIt = $rowItems[(int)$r['id']] ?? null;   // 繁英姊 11/25：作廢的列不能改；多品項的列在「品項」頁改
     $itLink = $b['track'] === '食' && ($rIt || $editRow) ? '<a href="./?a=items&amp;id=' . $id . '&amp;rid=' . (int)$r['id'] . '">' . ($rIt ? '品項（' . count($rIt) . '）' : '＋品項') . '</a>' : ''; ?>
