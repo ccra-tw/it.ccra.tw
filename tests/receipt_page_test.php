@@ -93,7 +93,18 @@ $o = req($E, ['a' => 'batch', 'id' => $bid], 'POST', ['csrf' => $csrf($E), 'do' 
 ok((int)$d->query("SELECT count(*) FROM donation WHERE batch_id=$bid")->fetchColumn() === 2, '匯入 2 筆' . ((int)$d->query("SELECT count(*) FROM donation WHERE batch_id=$bid")->fetchColumn() === 2 ? '' : '：' . substr(strip_tags($o), 0, 300)));
 ok($d->query("SELECT send FROM donation WHERE batch_id=$bid AND order_no='O-2'")->fetchColumn() === false, '收據 N 照檔案帶入');
 $p = req($E, ['a' => 'batch', 'id' => $bid]);
-ok(preg_match('#<small>數量合計</small><b>3</b>#u', $p) && str_contains($p, '與進貨單相符'), '數量合計 3 且顯示「與進貨單相符」（11/18 介面改版：數字卡＋狀態標籤）');
+ok(preg_match('#<small>收據數量合計</small><b>3</b>#u', $p) && str_contains($p, '與進貨單合計相符'), '收據數量合計 3 且顯示「與進貨單合計相符」（11/18 介面改版；12/10 繁英姊改名）');
+// 12/10 繁英姊：比對用進貨單各品項加總（舊版取最大值，多品項時會誤判相符），不符要標出差多少
+$biOrig = $d->query("SELECT id, qty FROM batch_item WHERE batch_id=$bid")->fetchAll(PDO::FETCH_KEY_PAIR);
+$d->exec("INSERT INTO batch_item (batch_id, code, name, qty, unit) VALUES ($bid, 'TQ', '測試加品', 1, '箱')");
+$pq = req($E, ['a' => 'batch', 'id' => $bid]);
+ok(str_contains($pq, '進貨單合計 ' . ((float)$d->query("SELECT sum(qty) FROM batch_item WHERE batch_id=$bid")->fetchColumn() + 0) . '，收據少 ') && !str_contains($pq, '與進貨單合計相符'), '多品項：比對用進貨單加總，收據較少時標「收據少 N」');
+$d->exec("UPDATE batch_item SET qty = 0 WHERE batch_id=$bid AND code <> 'TQ'");
+$d->exec("UPDATE batch_item SET qty = 2 WHERE batch_id=$bid AND code = 'TQ'");
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '進貨單合計 2，收據多 1'), '收據較多時標「收據多 N」');
+$d->exec("DELETE FROM batch_item WHERE batch_id=$bid AND code = 'TQ'");
+foreach ($biOrig as $k => $v) $d->prepare('UPDATE batch_item SET qty = ? WHERE id = ?')->execute([$v, $k]);
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '與進貨單合計相符'), '還原後回到相符');
 
 echo "匯入（平台原始檔，經地址整理程式）\n";
 req($E, ['a' => 'new'], 'POST', ['csrf' => $csrf($E), 'do' => 'save_batch', 'source' => '家庭雲端', 'in_date' => '115/09/20', 'items' => 'F01,生活用品,2,箱,100']);
@@ -734,8 +745,8 @@ ok($d->query("SELECT receipt_no FROM donation WHERE id = {$rf[1]}")->fetchColumn
 // 大沈審 8bdd23b：批次清單的筆數／數量要和明細頁一致（作廢不算、有品項加總各項）
 $recon = function (int $bid) use ($E) {
     $l = req($E, ['a' => 'list']); $b = req($E, ['a' => 'batch', 'id' => $bid]);
-    preg_match('/a=batch&id=' . $bid . '".*?data-l="筆數">(\d+)<.*?data-l="數量">(\d+)</s', $l, $x);
-    preg_match('/筆數<\/small><b>(\d+)<.*?數量合計<\/small><b>(\d+)</s', $b, $y);
+    preg_match('/a=batch&id=' . $bid . '".*?data-l="筆數">(\d+)<.*?data-l="收據數量">(\d+)</s', $l, $x);
+    preg_match('/筆數<\/small><b>(\d+)<.*?收據數量合計<\/small><b>(\d+)</s', $b, $y);
     return ($x && $y && $x[1] === $y[1] && $x[2] === $y[2]) ? [(int)$x[1], (int)$x[2]] : ['清單' => $x ? [$x[1], $x[2]] : null, '明細' => $y ? [$y[1], $y[2]] : null];
 };
 $rc0 = $recon($bf); $q3 = (int)$d->query("SELECT qty FROM donation WHERE id = {$rf[3]}")->fetchColumn();

@@ -614,10 +614,10 @@ if ($a === 'items') $head = ['收據品項', '一張食字軌收據可以列好�
         (SELECT COALESCE(SUM(COALESCE((SELECT SUM(di.qty) FROM donation_item di WHERE di.donation_id = dn.id), dn.qty)), 0) FROM donation dn WHERE dn.batch_id=b.id AND NOT dn.void) q
         FROM batch b ORDER BY in_date DESC, id DESC LIMIT 200")->fetchAll(PDO::FETCH_ASSOC); ?>
 <div class="panel flush"><div class="tbl">
-<table class="rows"><tr class="hd"><th>收貨日期</th><th>來源</th><th>進貨單號</th><th class="n">筆數</th><th class="n">數量</th><th>收據起訖</th><th>狀態</th></tr>
+<table class="rows"><tr class="hd"><th>收貨日期</th><th>來源</th><th>進貨單號</th><th class="n">筆數</th><th class="n">收據數量</th><th>收據起訖</th><th>狀態</th></tr>
 <?php foreach ($rows as $r): ?>
 <tr><td data-l="收貨日期" class="mono"><?= h(rcpt_date_to_roc($r['in_date'])) ?></td><td data-l="來源"><?= h($r['source']) ?> <span class="chip"><?= h($r['track']) ?></span></td>
-<td data-l="進貨單號"><a href="./?a=batch&id=<?= (int)$r['id'] ?>"><?= h($r['po_no'] ?: '（未填單號）') ?></a></td><td class="n" data-l="筆數"><?= (int)$r['n'] ?></td><td class="n" data-l="數量"><?= (int)$r['q'] ?></td>
+<td data-l="進貨單號"><a href="./?a=batch&id=<?= (int)$r['id'] ?>"><?= h($r['po_no'] ?: '（未填單號）') ?></a></td><td class="n" data-l="筆數"><?= (int)$r['n'] ?></td><td class="n" data-l="收據數量"><?= (int)$r['q'] ?></td>
 <td data-l="收據起訖" class="mono"><?= $r['first_no'] ? h(rcpt_range_text($r['first_no'], $r['last_no'])) : '—' ?></td><td data-l="狀態"><?= $r['status'] === 'draft' ? '<span class="chip draft">草稿</span>' : '<span class="chip ok">已配號</span>' ?></td></tr>
 <?php endforeach; if (!$rows): ?><tr><td colspan="7" class="empty">還沒有批次。<?php if ($canEdit): ?>按上方「➕ 匯入名單」開始：先填收貨資料，儲存後在批次頁匯入名單。<?php endif; ?></td></tr><?php endif; ?>
 </table></div></div>
@@ -722,13 +722,14 @@ if ($a === 'items') $head = ['收據品項', '一張食字軌收據可以列好�
     $rowItems = $b['track'] === '食' && $rows ? rcpt_items($d, array_column($rows, 'id')) : [];
     $live = array_values(array_filter($rows, fn($r) => !$r['void'])); $nVoid = count($rows) - count($live);
     $qty = array_sum(array_map(fn($r) => array_sum(array_column(rcpt_row_items($r, $rowItems), 'qty')), $live));
-    $nY = count(array_filter($live, fn($r) => $r['send'])); $itemQty = $items ? max(array_map(fn($i) => (float)$i['qty'], $items)) : 0; ?>
+    $nY = count(array_filter($live, fn($r) => $r['send'])); $itemQty = $items ? array_sum(array_map(fn($i) => (float)$i['qty'], $items)) : 0; ?>
 <section class="panel">
 <h2><?= h($b['source']) ?> <span class="chip"><?= h($b['track']) ?></span> <?= $b['status'] === 'draft' ? '<span class="chip draft">草稿</span>' : '<span class="chip ok">已配號</span>' ?>
 <small>收貨 <?= h(rcpt_date_to_roc($b['in_date'])) ?>｜進貨單 <?= h($b['po_no'] ?: '未填') ?></small></h2>
 <div class="stats">
   <div class="stat"><small>筆數</small><b><?= count($live) ?></b><?php if ($nVoid): ?><em><span class="chip warn">另作廢 <?= $nVoid ?></span></em><?php endif; ?></div>
-  <div class="stat"><small>數量合計</small><b><?= $qty ?></b><?php if ($itemQty): ?><em><?= abs($qty - $itemQty) > 0.001 ? '<span class="chip warn">進貨單 ' . (0 + $itemQty) . '，不符</span>' : '<span class="chip ok">與進貨單相符</span>' ?></em><?php endif; ?></div>
+  <?php /* 12/10 繁英姊：「數量合計」改名「收據數量合計」以免誤會是進貨數量；比對改用進貨單各品項加總，不符時標出差多少 */ ?>
+  <div class="stat"><small>收據數量合計</small><b><?= $qty ?></b><?php if ($itemQty): $qd = $qty - $itemQty; ?><em><?= abs($qd) > 0.001 ? '<span class="chip warn">進貨單合計 ' . (0 + $itemQty) . '，' . ($qd > 0 ? '收據多 ' : '收據少 ') . (0 + abs($qd)) . '</span>' : '<span class="chip ok">與進貨單合計相符</span>' ?></em><?php endif; ?></div>
   <div class="stat"><small>寄發</small><b><?= $nY ?></b></div>
   <div class="stat"><small>不寄</small><b><?= count($live) - $nY ?></b></div>
 </div>
