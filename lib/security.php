@@ -4,7 +4,7 @@
 //       STATE_DIR/zabbix_cache.json（設備監控同一份，未解除告警）
 // 規則（大沈 v0）：每段都標資料時間；收集失敗時保留上次的值並標「資料過期」；只有完整查詢回空才顯示 0。
 
-const SEC_STALE_SEC = 2 * 3600;      // 收集排程每小時一次，超過兩小時沒更新就算過期
+const SEC_STALE_SEC = 45 * 60;       // 收集排程每 15 分鐘一次，連三輪（45 分鐘）沒更新就算過期（大沈 12/16 第七次複審）
 const SEC_ZBX_STALE_SEC = 15 * 60;   // 設備監控快取每分鐘刷新，15 分鐘沒動就算過期
 
 function sec_read(?string $file = null): array {
@@ -85,6 +85,41 @@ function sec_tickets_by_host(array $items): array {
         return $oa !== $ob ? ($oa ? 1 : -1) : strcasecmp($a, $b);
     });
     return $g;
+}
+
+// 作業系統／資料庫問題另外標示（熊哥 12/16「作業系統、資料庫等問題另外標示出來」）。
+// 依票標題判斷，一張票可同時屬兩類（如「Windows Server 2012 R2 與 SQL 2012」）；「SQL 注入」是網站問題，不算資料庫。
+const SEC_OS_RE = '/Windows|Ubuntu|作業系統|DSM|SMBv1|遠端桌面|NLA|本機密碼原則|密碼原則為空|密碼最短長度|本機管理員|防毒|Defender|SSH|ufw|fail2ban/u';
+const SEC_DB_RE = '/SQL(?!\s*注入)|資料庫|MariaDB|MySQL|PostgreSQL|sysadmin|(?<![A-Za-z])sa 啟用/u';
+function sec_ticket_kinds(string $title): array {
+    $k = [];
+    if (preg_match(SEC_OS_RE, $title)) $k[] = 'os';
+    if (preg_match(SEC_DB_RE, $title)) $k[] = 'db';
+    return $k;
+}
+// 清單短標題：去掉開頭的【…】標籤與風險燈號；冒號前「剛好是主機名」才去掉（列上已另列主機），否則整句保留
+function sec_short_title(string $title, string $host): string {
+    $t = preg_replace('/^(?:【[^】]*】\s*)*[🔴🟠🟡🟢]?\s*/u', '', $title);
+    if ($host !== '' && str_starts_with($t, $host . '：')) $t = substr($t, strlen($host . '：'));
+    return $t;
+}
+function sec_kind_label(string $k): string {
+    return ['os' => '作業系統', 'db' => '資料庫'][$k] ?? $k;
+}
+// 回傳 ['os'=>[], 'db'=>[]]，各自依風險高→低、再依主機排序；壞列略過
+function sec_osdb(array $items): array {
+    $out = ['os' => [], 'db' => []];
+    foreach ($items as $t) {
+        if (!is_array($t) || !isset($t['title']) || !is_string($t['title'])) continue;
+        foreach (sec_ticket_kinds($t['title']) as $k) $out[$k][] = $t;
+    }
+    $rank = ['high' => 0, 'mid' => 1, 'low' => 2];
+    $cmp = function ($a, $b) use ($rank) {
+        $ra = $rank[(string)($a['sev'] ?? '')] ?? 3; $rb = $rank[(string)($b['sev'] ?? '')] ?? 3;
+        return ($ra <=> $rb) ?: strcasecmp((string)($a['host'] ?? ''), (string)($b['host'] ?? ''));
+    };
+    usort($out['os'], $cmp); usort($out['db'], $cmp);
+    return $out;
 }
 
 // 備份：超過 max_h 小時沒有新的成功紀錄就標紅

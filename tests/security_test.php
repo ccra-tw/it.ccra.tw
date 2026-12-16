@@ -114,5 +114,40 @@ file_put_contents($f, json_encode(['v' => 1, 'cf' => ['ok' => true]]));
 ok((sec_read($f)['v'] ?? 0) === 1, '正常檔讀得到');
 unlink($f);
 
+// 過期門檻 45 分鐘（15 分鐘排程連三輪沒更新）
+ok(sec_section_state(['ok' => true, 'at' => $now - 30 * 60], $now)['ok'] === true, '30 分鐘前成功＝正常');
+ok(sec_section_state(['ok' => true, 'at' => $now - 44 * 60], $now)['ok'] === true, '44 分鐘前成功＝正常');
+ok(sec_section_state(['ok' => true, 'at' => $now - 46 * 60], $now)['ok'] === false, '46 分鐘沒更新＝過期');
+
+// 作業系統／資料庫分類（熊哥 12/16）
+ok(sec_ticket_kinds('【資安】🔴 CCEAW2012：Windows Server 2012 R2 與 SQL 2012 已停止安全更新') === ['os', 'db'], '同時屬兩類');
+ok(sec_ticket_kinds('【資安】🔴 Kuo56：Windows Server 2003（2015 年已停止支援）') === ['os'], 'OS 停止支援');
+ok(sec_ticket_kinds('【資安】🟠 eclass：Moodle 主機 Ubuntu 20.04 標準支援已結束') === ['os'], 'Ubuntu');
+ok(sec_ticket_kinds('【資安】🟠 HQ：HQ 啟用 SMBv1') === ['os'], 'SMBv1 算作業系統設定');
+ok(sec_ticket_kinds('【資安】🟠 HQoffice：SQL Server 2016 已過延伸支援') === ['db'], 'SQL Server 版本只算資料庫，不因 Server 字樣算作業系統');
+ok(sec_ticket_kinds('【資安】🔴 HQ：網站用 jackchiang（sysadmin）連資料庫＋web.config 明文密碼') === ['db'], '資料庫帳號');
+ok(sec_ticket_kinds('【資安】🟠 HQ：SQL 帳號：sa 啟用、密碼原則未套用') === ['db'], 'SQL 帳號');
+ok(sec_ticket_kinds('【資安】🔴 Nymphas：食物銀行 FOODBANK 資料庫 14 個月沒有備份') === ['db'], '資料庫備份');
+ok(sec_ticket_kinds('【資安】11/15 SQL 注入掃描 www.ccra.org.tw') === [], 'SQL 注入是網站問題，不算資料庫');
+ok(sec_ticket_kinds('【資安】🔴 GLS 線上商城：結帳金額由瀏覽器傳入') === [], '網站程式問題不分類');
+ok(sec_ticket_kinds('【資安】🟠 700H：DMZ_to_DMZ 全開') === [], '防火牆規則不分類');
+$o = sec_osdb([
+    ['title' => 'x：SQL Server 2016 已過支援', 'host' => 'Nymphas', 'sev' => 'mid'],
+    ['title' => 'x：Windows Server 2003', 'host' => 'Wang40', 'sev' => 'high'],
+    ['title' => 'x：SQL 2012 與 Windows Server 2012', 'host' => 'CCEAW2012', 'sev' => 'high'],
+    ['title' => 'x：SQL 稽核未啟用', 'host' => 'HQ', 'sev' => 'low'],
+    ['title' => 'x：SQL 無風險標記', 'host' => 'A'],
+    ['title' => 'x：GLS 金額', 'host' => 'GLS', 'sev' => 'high'],
+    'bad', ['host' => 'no-title'], ['title' => ['array'], 'host' => 'z'],
+]);
+ok(array_column($o['os'], 'host') === ['CCEAW2012', 'Wang40'], 'OS 依風險再依主機：' . implode(',', array_column($o['os'], 'host')));
+ok(array_column($o['db'], 'host') === ['CCEAW2012', 'Nymphas', 'HQ', 'A'], 'DB 高→中→低→未標：' . implode(',', array_column($o['db'], 'host')));
+ok(sec_osdb([]) === ['os' => [], 'db' => []], '空清單');
+ok(sec_short_title('【資安】🔴 Kuo56：Windows Server 2003', 'Kuo56') === 'Windows Server 2003', '去標籤與主機名');
+ok(sec_short_title('【暫緩】【資安】🟡 CCEAW2012、May41：本機密碼原則', 'CCEAW2012') === 'CCEAW2012、May41：本機密碼原則', '冒號前不是單一主機名就保留');
+ok(sec_short_title('資料庫加密分層規劃：逐台現況與做法', '其他／跨主機') === '資料庫加密分層規劃：逐台現況與做法', '沒有主機前綴的標題不可被截掉');
+ok(sec_short_title('【資安】主機架構圖＋網站／資料庫', '其他／跨主機') === '主機架構圖＋網站／資料庫', '只去標籤');
+
+
 echo "security_test: $pass pass, $fail fail\n";
 exit($fail ? 1 : 0);
