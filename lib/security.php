@@ -28,6 +28,15 @@ function sec_section_state($sec, int $now, int $staleSec = SEC_STALE_SEC): array
     return ['ok' => true, 'at' => $sec['at'], 'note' => ''];
 }
 
+// 設備段狀態（大沈 12/16 第九次複審）：zabbix_hosts() 這次刷新失敗時，即使快取還在 15 分鐘內，也要標「本次刷新失敗、目前狀態未知」，
+// 保留上次成功的時間與內容；沒有快取＝尚無資料；刷新成功才依時間判斷是否過期。
+function sec_zbx_state($zc, string $zErr, int $now): array {
+    if (!is_array($zc)) return ['ok' => false, 'at' => null, 'note' => $zErr !== '' ? '本次向 Zabbix 刷新失敗，也沒有上次的資料' : '尚無資料'];
+    $at = isset($zc['at']) && is_int($zc['at']) ? $zc['at'] : null;
+    if ($zErr !== '') return ['ok' => false, 'at' => $at, 'note' => '本次向 Zabbix 刷新失敗，以下是上次成功的資料，目前狀態未知'];
+    return sec_section_state(['ok' => true, 'at' => $at], $now, SEC_ZBX_STALE_SEC);
+}
+
 // 門檻文字：未滿一小時用分鐘（大沈 12/16：15 分鐘門檻曾顯示成「0 小時」）
 function sec_dur(int $sec): string {
     return $sec < 3600 ? intdiv($sec, 60) . ' 分鐘' : rtrim(rtrim(number_format($sec / 3600, 1), '0'), '.') . ' 小時';

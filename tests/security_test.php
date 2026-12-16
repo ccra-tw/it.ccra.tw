@@ -171,5 +171,22 @@ ok(sec_short_title('資料庫加密分層規劃：逐台現況與做法', '其�
 ok(sec_short_title('【資安】主機架構圖＋網站／資料庫', '其他／跨主機') === '主機架構圖＋網站／資料庫', '只去標籤');
 
 
+// 設備段：刷新失敗（大沈 12/16 第九次複審）
+$zcOk = ['at' => $now - 120, 'hosts' => []];
+$z = sec_zbx_state($zcOk, '', $now);
+ok($z['ok'] === true && $z['at'] === $now - 120, '刷新成功、兩分鐘前＝正常');
+$z = sec_zbx_state($zcOk, '暫時讀不到 Zabbix，以下為上次取得的資料。', $now);
+ok($z['ok'] === false && $z['at'] === $now - 120 && str_contains($z['note'], '刷新失敗') && str_contains($z['note'], '目前狀態未知'), '刷新失敗即使兩分鐘內也標未知、保留上次時間');
+$z = sec_zbx_state(['at' => $now - 20 * 60, 'hosts' => []], '', $now);
+ok($z['ok'] === false && str_contains($z['note'], '目前狀態未知'), '刷新成功但快取 20 分鐘＝過期');
+$z = sec_zbx_state(null, '讀不到 Zabbix，請稍後再試。', $now);
+ok($z['ok'] === false && $z['at'] === null, '沒有快取又刷新失敗＝無資料');
+ok(sec_zbx_state(null, '', $now)['note'] === '尚無資料', '沒有快取＝尚無資料');
+$z = sec_zbx_state(['at' => '123', 'hosts' => []], '', $now);
+ok($z['ok'] === false, 'at 型別錯誤不採用');
+$k = sec_key_header(['tickets' => [], 'zbx' => [], 'backups' => []], ['tickets' => true, 'zbx' => true, 'backups' => true],
+    ['tickets' => true, 'zbx' => sec_zbx_state($zcOk, 'x', $now)['ok'], 'backups' => true]);
+ok($k['empty_stale'] === true && !str_contains($k['empty'], '目前沒有高風險'), '置頂匯總：設備刷新失敗時不可說目前沒有高風險');
+
 echo "security_test: $pass pass, $fail fail\n";
 exit($fail ? 1 : 0);

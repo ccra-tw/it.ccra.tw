@@ -13,7 +13,7 @@ function tw($ts) { return $ts ? (new DateTime('@' . (int)$ts))->setTimezone(new 
 $now = time();
 $sd  = sec_read();
 [$zc, $zErr] = zabbix_hosts();   // 與戰情室首頁同一支：快取超過 60 秒就向 Zabbix 重抓；重抓失敗才用舊快取（依 at 標過期）。只讀快取時，沒人開首頁就會一直是舊的
-$zSt = sec_section_state($zc ? ['ok' => true, 'at' => (int)($zc['at'] ?? 0)] : null, $now, SEC_ZBX_STALE_SEC);
+$zSt = sec_zbx_state($zc, (string)$zErr, $now);   // 刷新失敗也標未知（大沈 12/16 第九次複審）
 $cf  = $sd['cf'] ?? null;       $cfSt = sec_section_state($cf, $now);
 $tk  = $sd['tickets'] ?? null;  $tkSt = sec_section_state($tk, $now);
 $bk  = $sd['backups'] ?? null;  $bkSt = sec_section_state($bk, $now);
