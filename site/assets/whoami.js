@@ -11,6 +11,8 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
   //    （12/16 實測：沒有 cookie 回 400 {"err":"no app token set"}、壞 cookie 回 400 {"err":"app token is invalid"}）
   //    → 「登入已過期，點此重新登入」
   //  ・其他（網路錯誤、5xx、404、HTML、缺 email）→ 「暫時無法確認登入狀態，點此重試」，點了重查身分，不叫人重新登入
+  // 按重試時焦點在重試鍵上（鍵盤或滑鼠），按鈕會被重建；結果出來後把焦點交給新的重試鍵或身分連結（大沈 12/17 建議）
+  var refocus = false;
   function clearNotice() {
     var n = wrap.querySelectorAll('.me-expired, .me-unknown');
     for (var i = 0; i < n.length; i++) n[i].remove();
@@ -31,10 +33,11 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
       el.type = 'button';
       el.className = 'me me-unknown';
       el.textContent = '⚠ 暫時無法確認登入狀態，點此重試';
-      el.addEventListener('click', function () { el.disabled = true; el.textContent = '確認中…'; check(); });
+      el.addEventListener('click', function () { refocus = document.activeElement === el; el.disabled = true; el.textContent = '確認中…'; check(); });
     }
     el.setAttribute('aria-label', el.textContent);
     wrap.appendChild(el);
+    if (refocus) { refocus = false; el.focus(); }
   }
   function show(j) {
     var email = (j && j.email) || '', name = ((j && j.name) || email.split('@')[0] || '').replace(/^\d{3}-/, '');
@@ -59,6 +62,7 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
       wrap.appendChild(o); a.style.marginLeft = '8px';
     }
     wrap.appendChild(a);
+    if (refocus) { refocus = false; a.focus(); }
   }
   function check() {
     fetch('/cdn-cgi/access/get-identity', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
