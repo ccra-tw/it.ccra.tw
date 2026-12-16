@@ -818,7 +818,7 @@ $pg2 = req($E, ['a' => 'batch', 'id' => $bk]);
 ok(str_contains($pg2, 'id="bulkitems"') && str_contains($pg2, 'value="bulk_items"') && !str_contains($pg2, 'value="bulk_fill"') && !str_contains($pg2, '整批填入'), '批次頁有「整批套用收據品項」、舊的整批填入已拿掉');
 ok((bool)preg_match('/id="bk' . $iC . '"[^>]*disabled/', $pg2), '未填單位的進貨明細：不能勾');
 ok(str_contains($pg2, 'id="bkAll"') && str_contains($pg2, 'form="bulkItemsForm" name="rids[]" value="' . $r2b['id'] . '"'), '清單「#」欄有全選與逐列勾選框');
-$bulk = fn($x) => req($E, ['a' => 'batch', 'id' => $bk], 'POST', array_merge(['csrf' => $csrf($E), 'do' => 'bulk_items'], $x));
+$bulk = fn($x) => req($E, ['a' => 'batch', 'id' => $bk], 'POST', array_merge(['csrf' => $csrf($E), 'do' => 'bulk_items', 'qty_mode' => 'set'], $x));
 $itemsOf = fn($rid) => $d->query("SELECT string_agg(product || '×' || qty, ',' ORDER BY sort, id) FROM donation_item WHERE donation_id = $rid")->fetchColumn();
 $ids = array_map('intval', $d->query("SELECT id FROM donation WHERE batch_id = $bk AND NOT void AND receipt_no IS NULL ORDER BY row_no")->fetchAll(PDO::FETCH_COLUMN));
 $snapAll = fn() => $d->query("SELECT string_agg(dn.id || ':' || dn.product || '×' || dn.qty || COALESCE((SELECT string_agg(di.product || '×' || di.qty, ',' ORDER BY di.sort, di.id) FROM donation_item di WHERE di.donation_id = dn.id), ''), '|' ORDER BY dn.id) FROM donation dn WHERE dn.batch_id = $bk")->fetchColumn();
@@ -838,6 +838,14 @@ $bulk(['pick' => [(string)$iA], 'pqty' => [$iA => '4'], 'scope' => 'all', 'open_
 $after = $d->query("SELECT count(*) FILTER (WHERE product = '愛心餐盒' AND qty = 4 AND NOT EXISTS (SELECT 1 FROM donation_item di WHERE di.donation_id = donation.id)), count(*) FROM donation WHERE batch_id = $bk AND NOT void AND receipt_no IS NULL")->fetch(PDO::FETCH_NUM);
 ok((int)$after[0] === (int)$after[1] && (int)$after[1] === count($ids), '全部列套一個品項：全部回到單品項愛心餐盒×4（含原本多品項的列）');
 ok(str_contains((string)$d->query("SELECT detail FROM audit WHERE batch_id = $bk AND action = 'bulk_items' ORDER BY id DESC LIMIT 1")->fetchColumn(), '全部列'), '稽核紀錄寫明套用範圍');
+// 12/16 靖妍：只換品名、數量不動（數量選項必填）
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bk]), 'name="qty_mode" value="keep"'), '整批套用有「保留各列原本的數量」選項');
+$d->exec("UPDATE donation SET qty = 3 WHERE id = " . $ids[0]);
+$before = $snapAll();
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bk], 'POST', ['csrf' => $csrf($E), 'do' => 'bulk_items', 'pick' => [(string)$iB], 'pqty' => [$iB => '1'], 'scope' => 'picked', 'rids' => [(string)$ids[0]]]), '請選數量') && $snapAll() === $before, '沒選數量方式：擋下、沒改');
+$bulk(['qty_mode' => 'keep', 'pick' => [(string)$iB], 'pqty' => [$iB => '1'], 'scope' => 'picked', 'rids' => array_map('strval', $ids)]);
+$kq = $d->query("SELECT string_agg(product || '×' || qty, ',' ORDER BY row_no) FROM donation WHERE id IN (" . implode(',', $ids) . ")")->fetchColumn();
+ok($kq === '進貨乙×3' . str_repeat(',進貨乙×4', count($ids) - 1), '保留原本數量：品名換成進貨乙、數量 3／4 都沒變成 1 ' . $kq);
 
 @unlink($tmp);
 echo $fail ? "❌ 失敗 {$fail}／{$n}\n" : "✅ 全部通過 {$n} 項\n";

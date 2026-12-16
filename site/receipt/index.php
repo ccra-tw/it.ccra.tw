@@ -452,7 +452,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($do === 'bulk_items') {    // 12/10 繁英姊：整批套用收據品項（取代整批統一填品名）：勾好品項，套到清單勾選的列或全部未配號列
                 $raw = rcpt_pick_items($_POST);
                 $rids = ($_POST['scope'] ?? '') === 'all' ? null : array_map('intval', array_filter((array)($_POST['rids'] ?? []), fn($v) => is_scalar($v) && preg_match('/^[1-9][0-9]{0,9}$/', (string)$v)));
-                $r = rcpt_bulk_items($d, $id, $rids, $raw, $email, $rids === null ? (string)($_POST['open_sig'] ?? '') : null);
+                $qm = (string)($_POST['qty_mode'] ?? '');
+                if ($qm !== 'keep' && $qm !== 'set') throw new RuntimeException('請選數量要「保留各列原本的數量」還是「照上面填的數量」');
+                $r = rcpt_bulk_items($d, $id, $rids, $raw, $email, $rids === null ? (string)($_POST['open_sig'] ?? '') : null, $qm === 'keep');
                 rc_go("./?a=batch&id=$id" . rc_pq() . "&ok=bitems{$r['rows']}#bulkitems");
             }
             if ($do === 'bulk_rename') {   // 12/07 第七項：未配號批次一鍵把清單品名換成收據品名（整批有任何收據編號就拒絕）
@@ -851,7 +853,10 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <fieldset style="border:0;padding:0;margin:8px 0 0"><legend class="hint" style="padding:0">套用到：</legend>
 <label><input type="radio" name="scope" value="picked" checked> 清單上勾選的列（在下方清單「#」欄勾選）<span id="bkCount"></span></label> <label class="inl"><input type="checkbox" id="bkAll"> 全選本頁</label><br>
 <label><input type="radio" name="scope" value="all"> 全部還沒配號的列（共 <?= $nOpen ?> 筆，含其他頁）</label></fieldset>
-<div class="actions"><button type="submit">整批套用</button><span class="hint">原本的品項會換成上面勾選的品項與數量；已配號、作廢的列不能套用，要逐筆修改。</span></div>
+<fieldset style="border:0;padding:0;margin:8px 0 0"><legend class="hint" style="padding:0">數量：</legend>
+<label><input type="radio" name="qty_mode" value="keep" required> 保留各列原本的數量，只換品名（限勾一個品項；例：匯入時數量已經對了）</label><br>
+<label><input type="radio" name="qty_mode" value="set" required> 照上面填的數量（每一列都改成同樣的數量）</label></fieldset>
+<div class="actions"><button type="submit">整批套用</button><span class="hint">已配號、作廢的列不能套用，要逐筆修改。</span></div>
 </form>
 <script>
 function rcBulkItems(f){
@@ -860,7 +865,13 @@ function rcBulkItems(f){
   var all=f.querySelector('input[name="scope"][value="all"]').checked;
   var n=all?<?= $nOpen ?>:document.querySelectorAll('input[form="bulkItemsForm"][name="rids[]"]:checked').length;
   if(!n){alert('請先在下方清單「#」欄勾選要套用的列，或選「全部還沒配號的列」');return false;}
-  return confirm('把 '+n+' 列的品項換成勾選的 '+picks+' 個品項（'+(picks>1?'多品項':'單品項')+'）？原本的品項與數量會被取代，會留下修改紀錄。');
+  var qm=f.querySelector('input[name="qty_mode"]:checked');
+  if(!qm){alert('請選數量要「保留各列原本的數量」還是「照上面填的數量」');return false;}
+  if(qm.value==='keep'){
+    if(picks!==1){alert('「保留各列原本的數量」只能勾一個品項（只換品名）');return false;}
+    return confirm('把 '+n+' 列的品名換成勾選的品項？各列原本的數量不動，會留下修改紀錄。');
+  }
+  return confirm('把 '+n+' 列的品項換成勾選的 '+picks+' 個品項（'+(picks>1?'多品項':'單品項')+'）？原本的品項與數量都會被取代成上面填的，會留下修改紀錄。');
 }
 document.addEventListener('change',function(e){
   if(e.target.id==='bkAll'){document.querySelectorAll('input[form="bulkItemsForm"][name="rids[]"]').forEach(function(c){c.checked=e.target.checked;});}

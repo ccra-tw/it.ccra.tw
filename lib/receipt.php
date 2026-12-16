@@ -411,7 +411,7 @@ function rcpt_open_sig(iterable $rows): string {
     return hash('sha256', implode(',', $ids));
 }
 
-function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, string $who, ?string $expectSig = null): array {
+function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, string $who, ?string $expectSig = null, bool $keepQty = false): array {
     $d->beginTransaction();
     try {
         $b = rcpt_lock_draft($d, $batchId);
@@ -437,6 +437,18 @@ function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, strin
             }
         }
         if (!$targets) throw new RuntimeException('這一批沒有可以套用的列');
+        // 12/16 靖妍（B 批測試）：匯入的數量本來就對，只要換品名——「保留各列原本數量」只換品名、數量不動；限單品項，多品項的列整個拒絕
+        if ($keepQty) {
+            if (count($pick) !== 1) throw new RuntimeException('「保留各列原本數量」只能勾一個品項（只換品名）。這次沒有改任何一列。');
+            $hasIt = $d->prepare('SELECT 1 FROM donation_item WHERE donation_id = ? LIMIT 1');
+            foreach ($targets as $r) { $hasIt->execute([(int)$r['id']]); if ($hasIt->fetchColumn()) throw new RuntimeException("第 {$r['row_no']} 列是多品項收據，不能只換品名，請改用「照上面填的數量」或逐筆修改。這次沒有改任何一列。"); }
+            $upN = $d->prepare('UPDATE donation SET product = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?');
+            foreach ($targets as $r) $upN->execute([$pick[0]['product'], $who, (int)$r['id'], $batchId]);
+            rcpt_audit($d, $who, 'bulk_items', $batchId, '整批套用收據品名（' . ($rowIds === null ? '全部列' : '勾選的列') . '，數量不動）：' . count($targets) . ' 列 → ' . $pick[0]['product']
+                . '；列號 ' . implode(',', array_map(fn($r) => (int)$r['row_no'], array_slice($targets, 0, 200))) . (count($targets) > 200 ? '…' : ''));
+            $d->commit();
+            return ['rows' => count($targets), 'items' => $pick, 'keep_qty' => true];
+        }
         $del = $d->prepare('DELETE FROM donation_item WHERE donation_id = ?');
         $ins = $d->prepare('INSERT INTO donation_item (donation_id, product, qty, sort) VALUES (?,?,?,?)');
         $up = $d->prepare('UPDATE donation SET product = ?, qty = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?');
