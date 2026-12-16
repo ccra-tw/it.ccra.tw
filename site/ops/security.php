@@ -8,7 +8,7 @@ require '/var/www/it-lib/security.php';
 $email = strtolower(access_identity()['email']);
 if (!is_it_staff($email)) { http_response_code(403); exit('戰情室只開放給資訊部帳號。'); }
 function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
-function tw($ts) { return $ts ? date('m/d H:i', $ts) : '—'; }
+function tw($ts) { return $ts ? (new DateTime('@' . (int)$ts))->setTimezone(new DateTimeZone('Asia/Taipei'))->format('m/d H:i') : '—'; }   // 明訂台灣時間，不靠 php.ini
 
 $now = time();
 $sd  = sec_read();
