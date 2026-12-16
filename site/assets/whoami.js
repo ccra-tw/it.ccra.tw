@@ -5,9 +5,41 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
 (function () {
   var wrap = document.querySelector('.bar .wrap');
   if (!wrap) return;
-  fetch('/cdn-cgi/access/get-identity', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
-    var email = j.email || '', name = (j.name || email.split('@')[0] || '').replace(/^\d{3}-/, '');
-    if (!email) return;
+  // 熊哥 12/16：Cloudflare 登入過期時頁面由瀏覽器快取顯示，頁首什麼都沒有，像「沒有戰情室按鈕、沒有登入狀態」。
+  // 兩種失敗分開處理（大沈 12/16 複審）：
+  //  ・確定過期：get-identity 回 400／401 且 JSON 的 err 提到 token
+  //    （12/16 實測：沒有 cookie 回 400 {"err":"no app token set"}、壞 cookie 回 400 {"err":"app token is invalid"}）
+  //    → 「登入已過期，點此重新登入」
+  //  ・其他（網路錯誤、5xx、404、HTML、缺 email）→ 「暫時無法確認登入狀態，點此重試」，點了重查身分，不叫人重新登入
+  function clearNotice() {
+    var n = wrap.querySelectorAll('.me-expired, .me-unknown');
+    for (var i = 0; i < n.length; i++) n[i].remove();
+  }
+  function notice(kind) {
+    if (wrap.querySelector('a.me:not(.me-expired)')) return;   // 已顯示身分就不動
+    clearNotice();
+    var ph = wrap.querySelector('.me'); if (ph) ph.remove();   // 頁面預設的占位文字（如「僅限協會 M365 帳號」）換成提示
+    var el;
+    if (kind === 'expired') {
+      el = document.createElement('a');
+      el.className = 'me me-expired';
+      var u = new URL(location.href); u.searchParams.set('relogin', Date.now());   // 帶參數避開快取，Cloudflare 才會要求重新登入
+      el.href = u.pathname + u.search + u.hash;
+      el.textContent = '⚠ 登入已過期，點此重新登入';
+    } else {
+      el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'me me-unknown';
+      el.textContent = '⚠ 暫時無法確認登入狀態，點此重試';
+      el.addEventListener('click', function () { el.disabled = true; el.textContent = '確認中…'; check(); });
+    }
+    el.setAttribute('aria-label', el.textContent);
+    wrap.appendChild(el);
+  }
+  function show(j) {
+    var email = (j && j.email) || '', name = ((j && j.name) || email.split('@')[0] || '').replace(/^\d{3}-/, '');
+    if (!email) { notice('unknown'); return; }
+    clearNotice();
     var old = wrap.querySelector('.me'); if (old) old.remove();
     var a = document.createElement('a');
     a.className = 'me'; a.href = 'https://myaccount.microsoft.com/'; a.target = '_blank'; a.rel = 'noopener';
@@ -22,10 +54,22 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
     var b = document.createElement('b'); b.textContent = name;
     var s = document.createElement('small'); s.textContent = email;
     tx.appendChild(b); tx.appendChild(s); a.appendChild(av); a.appendChild(tx);
-    if (IT_STAFF.indexOf(email.toLowerCase()) >= 0 && location.pathname.indexOf('/ops/') !== 0) {
+    if (IT_STAFF.indexOf(email.toLowerCase()) >= 0 && location.pathname.indexOf('/ops/') !== 0 && !wrap.querySelector('.ops-link')) {
       var o = document.createElement('a'); o.className = 'ops-link'; o.href = '/ops/'; o.textContent = '🛰️ 戰情室';
       wrap.appendChild(o); a.style.marginLeft = '8px';
     }
     wrap.appendChild(a);
-  }).catch(function () {});
+  }
+  function check() {
+    fetch('/cdn-cgi/access/get-identity', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+      if (r.ok) return r.json().then(show, function () { notice('unknown'); });
+      if (r.status === 400 || r.status === 401) {
+        return r.json().then(function (j) {
+          notice(j && typeof j.err === 'string' && /token/i.test(j.err) ? 'expired' : 'unknown');
+        }, function () { notice('unknown'); });
+      }
+      notice('unknown');
+    }).catch(function () { notice('unknown'); });
+  }
+  check();
 })();
