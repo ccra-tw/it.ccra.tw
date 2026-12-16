@@ -847,7 +847,7 @@ if ($addrBadIds): ?><div class="alert warn">地址不完整或有誤 <?= count($
 <?php foreach ($bItems as $it): $k = (int)$it['id']; $nm = rcpt_receipt_name($it); $okp = rcpt_item_printable($bMap, $it); ?>
 <tr<?= $okp ? '' : ' class="bad"' ?>><td data-l="要"><input type="checkbox" name="pick[]" value="<?= $k ?>" id="bk<?= $k ?>"<?= $okp ? '' : ' disabled' ?>></td>
 <td data-l="收據品名"><label for="bk<?= $k ?>"><?= h($nm) ?></label><?= $okp ? '' : ' <small>未填單位，請先在「編輯批次資料」補上</small>' ?></td>
-<td data-l="數量（份）" class="n"><input type="text" name="pqty[<?= $k ?>]" value="1" inputmode="numeric" size="6" aria-label="<?= h($nm) ?> 套用數量"<?= $okp ? '' : ' disabled' ?>></td>
+<td data-l="數量（份）" class="n"><input type="text" name="pqty[<?= $k ?>]" value="1" inputmode="numeric" size="6" aria-label="<?= h($nm) ?> 套用數量"<?= $okp ? '' : ' disabled data-off="1"' ?>></td>
 <td data-l="單位"><?= h((string)($it['unit'] ?? '')) ?></td></tr>
 <?php endforeach; ?></table></div>
 <fieldset style="border:0;padding:0;margin:8px 0 0"><legend class="hint" style="padding:0">套用到：</legend>
@@ -874,6 +874,7 @@ function rcBulkItems(f){
   return confirm('把 '+n+' 列的品項換成勾選的 '+picks+' 個品項（'+(picks>1?'多品項':'單品項')+'）？原本的品項與數量都會被取代成上面填的，會留下修改紀錄。');
 }
 document.addEventListener('change',function(e){
+  if(e.target.name==='qty_mode'){var keep=e.target.value==='keep';document.querySelectorAll('#bulkItemsForm input[name^="pqty["]').forEach(function(q){if(q.dataset.off!=='1')q.disabled=keep;});}
   if(e.target.id==='bkAll'){document.querySelectorAll('input[form="bulkItemsForm"][name="rids[]"]').forEach(function(c){c.checked=e.target.checked;});}
   var c=document.getElementById('bkCount'); if(c){var n=document.querySelectorAll('input[form="bulkItemsForm"][name="rids[]"]:checked').length; c.textContent=n?('（已勾 '+n+' 列）'):'';}
 });

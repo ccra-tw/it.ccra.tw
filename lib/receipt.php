@@ -416,7 +416,7 @@ function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, strin
     try {
         $b = rcpt_lock_draft($d, $batchId);
         if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品項，這一批不需要套用');
-        $pick = rcpt_pick_resolve($d, $batchId, $raw);
+        $pick = rcpt_pick_resolve($d, $batchId, $raw, !$keepQty);
         $all = $d->prepare('SELECT id, row_no, receipt_no, void FROM donation WHERE batch_id = ? ORDER BY row_no FOR UPDATE'); $all->execute([$batchId]);
         $byId = [];
         foreach ($all as $r) $byId[(int)$r['id']] = $r;
@@ -586,7 +586,7 @@ function rcpt_pick_items(array $post): array {
 /** 在批次鎖內把 rcpt_pick_items() 的結果換成 [['product','qty'], ...]：
  *  勾選的 ID 必須是這一批的進貨明細，品名取它的收據品名；品名與單位一律用配號同一套檢核（rcpt_match_item），
  *  而且要對回同一個進貨明細（避免名稱撞到別的品項而印錯單位）。另加的一項沿用名稱比對。 */
-function rcpt_pick_resolve(PDO $d, int $batchId, array $raw): array {
+function rcpt_pick_resolve(PDO $d, int $batchId, array $raw, bool $needQty = true): array {   // $needQty=false：整批套用「保留原本數量」只核品名，不核也不回傳數量（大沈 45e271e 審查）
     $byId = [];
     foreach (rcpt_batch_items($d, $batchId) as $it) $byId[(int)$it['id']] = $it;
     $map = rcpt_item_map(array_values($byId));
@@ -604,6 +604,7 @@ function rcpt_pick_resolve(PDO $d, int $batchId, array $raw): array {
             if (trim((string)(rcpt_match_item($map, $p)['unit'] ?? '')) === '')
                 throw new RuntimeException("品名「{$p}」不在這一批的進貨明細（或沒有單位），收據印不出來；請勾選上面的進貨明細，或在「編輯批次資料」把這個名稱填到收據品名。");
         }
+        if (!$needQty) { $out[] = ['product' => $p, 'qty' => null]; continue; }
         if ($r['qty'] === '') throw new RuntimeException("「{$p}」有勾選但沒填數量");
         $out[] = ['product' => $p, 'qty' => rcpt_qty($r['qty'])];
     }

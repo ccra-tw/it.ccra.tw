@@ -146,7 +146,7 @@ if (($argv[2] ?? '') === 'db') {
     // 12/16 靖妍：保留各列原本數量，只換品名
     $d->exec("UPDATE donation SET qty = 5 WHERE batch_id = $k AND row_no = 4");
     $d->exec("DELETE FROM donation_item WHERE donation_id IN (SELECT id FROM donation WHERE batch_id = $k)");
-    $r = rcpt_bulk_items($d, $k, [$rid(4), $rid(5)], [['item' => $kit, 'qty' => '1']], 't@x', null, true);
+    $r = rcpt_bulk_items($d, $k, [$rid(4), $rid(5)], [['item' => $kit, 'qty' => '']], 't@x', null, true);   // 大沈 45e271e：保留模式數量留空也能換名
     ok($r['rows'] === 2 && str_contains($state(), '4:2026愛無限救助民生包×5[]') && str_contains($state(), '5:2026愛無限救助民生包×2[]'), '保留原本數量：只換品名、數量 5／2 不變');
     ok(str_contains((string)$d->query("SELECT detail FROM audit WHERE batch_id = $k AND action = 'bulk_items' ORDER BY id DESC LIMIT 1")->fetchColumn(), '數量不動'), '保留數量：稽核寫明數量不動');
     $snap = $state();

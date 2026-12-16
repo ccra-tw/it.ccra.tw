@@ -843,9 +843,15 @@ ok(str_contains(req($E, ['a' => 'batch', 'id' => $bk]), 'name="qty_mode" value="
 $d->exec("UPDATE donation SET qty = 3 WHERE id = " . $ids[0]);
 $before = $snapAll();
 ok(str_contains(req($E, ['a' => 'batch', 'id' => $bk], 'POST', ['csrf' => $csrf($E), 'do' => 'bulk_items', 'pick' => [(string)$iB], 'pqty' => [$iB => '1'], 'scope' => 'picked', 'rids' => [(string)$ids[0]]]), '請選數量') && $snapAll() === $before, '沒選數量方式：擋下、沒改');
-$bulk(['qty_mode' => 'keep', 'pick' => [(string)$iB], 'pqty' => [$iB => '1'], 'scope' => 'picked', 'rids' => array_map('strval', $ids)]);
+$bulk(['qty_mode' => 'keep', 'pick' => [(string)$iB], 'scope' => 'picked', 'rids' => array_map('strval', $ids)]);   // 大沈 45e271e：保留模式數量欄停用（不送），留空也要能換名
 $kq = $d->query("SELECT string_agg(product || '×' || qty, ',' ORDER BY row_no) FROM donation WHERE id IN (" . implode(',', $ids) . ")")->fetchColumn();
 ok($kq === '進貨乙×3' . str_repeat(',進貨乙×4', count($ids) - 1), '保留原本數量：品名換成進貨乙、數量 3／4 都沒變成 1 ' . $kq);
+$d->exec("UPDATE donation SET product = '愛心餐盒' WHERE id IN (" . implode(',', $ids) . ")");
+$bulk(['qty_mode' => 'keep', 'pick' => [(string)$iB], 'pqty' => [$iB => '1.5'], 'scope' => 'picked', 'rids' => [(string)$ids[0]]]);
+ok($d->query("SELECT product || '×' || qty FROM donation WHERE id = " . $ids[0])->fetchColumn() === '進貨乙×3', '保留模式：套用數量填 1.5 也不擋（不使用）、數量 3 不變');
+$before = $snapAll();
+ok(str_contains($bulk(['qty_mode' => 'set', 'pick' => [(string)$iB], 'pqty' => [$iB => ''], 'scope' => 'picked', 'rids' => [(string)$ids[1]]]), '沒填數量') && $snapAll() === $before, '照填的數量模式：數量留空仍擋下、沒改');
+ok(str_contains(req($E, ['a' => 'batch', 'id' => $bk]), "q.dataset.off!=='1')q.disabled=keep"), '選保留時畫面停用套用數量欄（未填單位的列維持停用）');
 
 @unlink($tmp);
 echo $fail ? "❌ 失敗 {$fail}／{$n}\n" : "✅ 全部通過 {$n} 項\n";
