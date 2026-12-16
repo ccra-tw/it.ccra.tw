@@ -58,6 +58,7 @@ a{color:inherit}
 /* 登入身分（whoami.js 產生；熊哥 10-04：右上角顯示登入者，連到 M365 帳戶設定） */
 .bar a.me{display:inline-flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);padding:4px 10px 4px 4px;border-radius:999px;border:1px solid var(--edge);background:var(--panel);transition:border-color .15s}
 .bar a.me:hover{border-color:var(--green)}
+.bar a.me-expired{color:var(--red);font-weight:700;border-color:var(--red);padding:6px 12px}
 .bar a.me:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .who-av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex:none;font-weight:900;font-size:14px;color:#fff;background:linear-gradient(135deg,#6f9a96,#8aa3b6)}
 .who-tx{display:flex;flex-direction:column;line-height:1.2;min-width:0}

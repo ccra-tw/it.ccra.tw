@@ -5,9 +5,25 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
 (function () {
   var wrap = document.querySelector('.bar .wrap');
   if (!wrap) return;
-  fetch('/cdn-cgi/access/get-identity', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
-    var email = j.email || '', name = (j.name || email.split('@')[0] || '').replace(/^\d{3}-/, '');
-    if (!email) return;
+  // 查不到身分（多半是 Cloudflare 登入過期，而頁面是瀏覽器快取顯示的）時，原本什麼都不顯示，
+  // 看起來像「沒有戰情室按鈕、沒有登入狀態」（熊哥 12/16）。改成顯示重新登入提示。
+  function expired() {
+    if (wrap.querySelector('a.me')) return;   // 已顯示身分或提示就不重複
+    var ph = wrap.querySelector('.me'); if (ph) ph.remove();   // 頁面預設的占位文字（如「僅限協會 M365 帳號」）換成提示
+    var a = document.createElement('a');
+    a.className = 'me me-expired';
+    var u = new URL(location.href); u.searchParams.set('relogin', Date.now());   // 帶參數避開快取，Cloudflare 才會要求重新登入
+    a.href = u.pathname + u.search + u.hash;
+    a.textContent = '⚠ 登入已過期，點此重新登入';
+    a.setAttribute('aria-label', '登入已過期，點此重新登入');
+    wrap.appendChild(a);
+  }
+  fetch('/cdn-cgi/access/get-identity', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+    if (!r.ok) throw new Error('identity ' + r.status);
+    return r.json();
+  }).then(function (j) {
+    var email = (j && j.email) || '', name = ((j && j.name) || email.split('@')[0] || '').replace(/^\d{3}-/, '');
+    if (!email) { expired(); return; }
     var old = wrap.querySelector('.me'); if (old) old.remove();
     var a = document.createElement('a');
     a.className = 'me'; a.href = 'https://myaccount.microsoft.com/'; a.target = '_blank'; a.rel = 'noopener';
@@ -27,5 +43,5 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
       wrap.appendChild(o); a.style.marginLeft = '8px';
     }
     wrap.appendChild(a);
-  }).catch(function () {});
+  }).catch(expired);
 })();
