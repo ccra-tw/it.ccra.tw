@@ -19,6 +19,8 @@ $tk  = $sd['tickets'] ?? null;  $tkSt = sec_section_state($tk, $now);
 $bk  = $sd['backups'] ?? null;  $bkSt = sec_section_state($bk, $now);
 $probs = sec_zbx_problems($zc);
 $groups = sec_tickets_by_host(is_array($tk['items'] ?? null) ? $tk['items'] : []);
+$key = sec_key_issues(is_array($tk['items'] ?? null) ? $tk['items'] : [], $probs, is_array($bk['items'] ?? null) ? $bk['items'] : [], $now);
+$keyN = count($key['tickets']) + count($key['zbx']) + count($key['backups']);
 
 function stamp(array $st): string {
     $t = '資料時間 ' . tw($st['at']);
@@ -55,12 +57,39 @@ table.t th{color:var(--muted);font-weight:700}
 .hostg{margin:12px 0 0}.hostg h3{margin:0 0 4px;font-size:15px}
 .tk{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:6px;padding:4px 0;border-top:1px solid var(--edge);font-size:14px}
 .tk .who{color:var(--muted);font-size:13px;white-space:nowrap}
+.keybox{border:2px solid var(--red)}
+.ki{padding:10px 0;border-top:1px solid var(--edge)}.ki:first-of-type{border-top:0}
+.ki h3{margin:0 0 4px;font-size:16px}.ki h3 .hn{color:var(--red)}
+.ki dl{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:2px 8px;margin:0;font-size:14px}
+.ki dt{color:var(--muted);font-weight:700}.ki dd{margin:0;overflow-wrap:anywhere}
 @media (max-width:600px){.tk{grid-template-columns:2.2em minmax(0,1fr)}.tk .who{grid-column:2}}
 </style>
 </head>
 <body>
 <main class="wrap">
   <p><a href="./">← 回戰情室</a></p>
+
+  <div class="box keybox" id="key">
+    <div class="sec"><h2>🚨 重點問題</h2><small>高風險資安票 <?= count($key['tickets']) ?> 張<?= $key['zbx'] ? '、嚴重設備告警 ' . count($key['zbx']) . ' 件' : '' ?><?= $key['backups'] ? '、逾時備份 ' . count($key['backups']) . ' 項' : '' ?></small><?= stamp($tkSt) ?></div>
+    <?php if (!$keyN): ?><p<?= $tkSt['ok'] ? '' : ' class="stale"' ?>><?= $tkSt['ok'] ? '目前沒有高風險項目。' : '資安票資料未更新，無法判斷，請看下方各段。' ?></p><?php endif; ?>
+    <?php foreach ($key['zbx'] as $p): ?>
+      <div class="ki"><h3><span class="hn"><?= h($p['host']) ?></span>　設備告警（<?= h(zbx_sev_label($p['sev'])) ?>）</h3>
+        <dl><dt>狀況</dt><dd><?= h($p['name']) ?>（<?= h(tw($p['clock'])) ?> 起）</dd></dl></div>
+    <?php endforeach; ?>
+    <?php foreach ($key['backups'] as $b): ?>
+      <div class="ki"><h3><span class="hn"><?= h($b['name'] ?? '?') ?></span>　備份逾時</h3>
+        <dl><dt>狀況</dt><dd>最後成功 <?= h(tw(strtotime((string)($b['at'] ?? '')) ?: 0)) ?>，已超過 <?= (int)($b['max_h'] ?? 30) ?> 小時沒有新的成功備份</dd></dl></div>
+    <?php endforeach; ?>
+    <?php foreach ($key['tickets'] as $t): $br = is_array($t['brief'] ?? null) ? $t['brief'] : []; ?>
+      <div class="ki"><h3><span class="hn"><?= h($t['host'] ?? '') ?></span>　<?= h(preg_replace('/^【資安】\s*[🔴🟠🟡🟢]?\s*[^：]*：/u', '', (string)$t['title'])) ?></h3>
+        <dl>
+          <?php if (!empty($br['found'])): ?><dt>風險</dt><dd><?= h($br['found']) ?></dd><?php endif; ?>
+          <?php if (!empty($br['todo'])): ?><dt>要做</dt><dd><?= h($br['todo']) ?></dd><?php endif; ?>
+          <?php if (!empty($br['latest'])): ?><dt>進度</dt><dd><?= h($br['latest']) ?></dd><?php endif; ?>
+          <dt>負責</dt><dd><?= h(implode('、', (array)($t['who'] ?? [])) ?: '未指派') ?>｜<span class="<?= !empty($t['overdue']) ? 'late' : '' ?>">到期 <?= h(($t['due'] ?? '') ?: '—') ?><?= !empty($t['overdue']) ? '（已逾期）' : '' ?></span><?= !empty($t['boss']) ? '｜待主任裁示' : '' ?></dd>
+        </dl></div>
+    <?php endforeach; ?>
+  </div>
 
   <div class="box" id="zbx">
     <div class="sec"><h2>🖥️ 設備未解除告警</h2><?= stamp($zSt) ?></div>

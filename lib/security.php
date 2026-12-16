@@ -72,3 +72,15 @@ function sec_sev_label(string $s): string {
 function zbx_sev_label(int $s): string {
     return [2 => '警告', 3 => '一般', 4 => '嚴重', 5 => '災難'][$s] ?? (string)$s;
 }
+
+// 置頂「重點問題」（熊哥 12/16「重點問題要再上方加強描述」）：高風險資安票（附發現／建議／最新進度）、
+// 嚴重以上設備告警、逾時備份。回傳 ['tickets'=>[], 'zbx'=>[], 'backups'=>[]]
+function sec_key_issues(array $items, array $probs, array $backups, int $now): array {
+    $tk = array_values(array_filter($items, fn($t) => is_array($t) && ($t['sev'] ?? '') === 'high'));
+    usort($tk, fn($a, $b) => [empty($a['overdue']) ? 1 : 0, ($a['due'] ?? '') ?: '9'] <=> [empty($b['overdue']) ? 1 : 0, ($b['due'] ?? '') ?: '9']);
+    return [
+        'tickets' => $tk,
+        'zbx'     => array_values(array_filter($probs, fn($p) => $p['sev'] >= 4)),
+        'backups' => array_values(array_filter($backups, fn($b) => is_array($b) && sec_backup_late($b, $now))),
+    ];
+}

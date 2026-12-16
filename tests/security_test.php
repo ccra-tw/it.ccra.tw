@@ -45,6 +45,16 @@ ok(sec_backup_late([], $now) === true, '沒有時間要當逾時');
 ok(sec_sev_label('high') === '高' && sec_sev_label('') === '—', '嚴重度標籤');
 ok(zbx_sev_label(4) === '嚴重', 'Zabbix 等級標籤');
 
+// sec_key_issues：只取高風險票（逾期排前）、嚴重以上告警、逾時備份
+$k = sec_key_issues(
+    [['title' => 'a', 'sev' => 'high', 'due' => '2027-01-01'], ['title' => 'b', 'sev' => 'mid'],
+     ['title' => 'c', 'sev' => 'high', 'due' => '2026-12-01', 'overdue' => true], 'bad'],
+    [['host' => 'x', 'name' => 'n', 'sev' => 2, 'clock' => 1], ['host' => 'y', 'name' => 'm', 'sev' => 4, 'clock' => 1]],
+    [['name' => '舊', 'at' => date('c', $now - 40 * 3600)], ['name' => '新', 'at' => date('c', $now - 3600)]], $now);
+ok(array_column($k['tickets'], 'title') === ['c', 'a'], '重點票只取高風險、逾期排前：' . implode(',', array_column($k['tickets'], 'title')));
+ok(count($k['zbx']) === 1 && $k['zbx'][0]['host'] === 'y', '只取嚴重以上告警');
+ok(count($k['backups']) === 1 && $k['backups'][0]['name'] === '舊', '只取逾時備份');
+
 // sec_read：壞檔回空陣列
 $f = tempnam(sys_get_temp_dir(), 'sec');
 file_put_contents($f, '{bad');
