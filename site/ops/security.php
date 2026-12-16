@@ -1,6 +1,6 @@
 <?php
 // 戰情室次頁：資安戰情（熊哥 2026-12-13 交辦，Planner -E67UgIE；指標依大沈 12/13 v0）。只給資訊部看。
-// 資料：security.json（本機 sec_dashboard.py 每小時推）＋ zabbix_cache.json（設備監控同一份）。讀檔與整理見 lib/security.php。
+// 資料：security.json（本機 sec_dashboard.py 每 15 分鐘推）＋ zabbix_cache.json（設備監控同一份）。讀檔與整理見 lib/security.php。
 require '/var/www/it-lib/access.php';
 require '/var/www/it-lib/itstaff.php';
 require '/var/www/it-lib/zabbix.php';
@@ -12,13 +12,14 @@ function tw($ts) { return $ts ? (new DateTime('@' . (int)$ts))->setTimezone(new 
 
 $now = time();
 $sd  = sec_read();
-$zc  = zbx_cache_read(STATE_DIR . '/zabbix_cache.json');
-$zSt = sec_section_state($zc ? ['ok' => true, 'at' => (int)($zc['at'] ?? 0)] : null, $now, SEC_ZBX_STALE_SEC);
+[$zc, $zErr] = zabbix_hosts();   // 與戰情室首頁同一支：快取超過 60 秒就向 Zabbix 重抓；重抓失敗才用舊快取（依 at 標過期）。只讀快取時，沒人開首頁就會一直是舊的
+$zSt = sec_zbx_state($zc, (string)$zErr, $now);   // 刷新失敗也標未知（大沈 12/16 第九次複審）
 $cf  = $sd['cf'] ?? null;       $cfSt = sec_section_state($cf, $now);
 $tk  = $sd['tickets'] ?? null;  $tkSt = sec_section_state($tk, $now);
 $bk  = $sd['backups'] ?? null;  $bkSt = sec_section_state($bk, $now);
 $probs = sec_zbx_problems($zc);
 $groups = sec_tickets_by_host(is_array($tk['items'] ?? null) ? $tk['items'] : []);
+$osdb = sec_osdb(is_array($tk['items'] ?? null) ? $tk['items'] : []);
 $key = sec_key_issues(is_array($tk['items'] ?? null) ? $tk['items'] : [], $probs, is_array($bk['items'] ?? null) ? $bk['items'] : [], $now);
 $keyN = count($key['tickets']) + count($key['zbx']) + count($key['backups']);
 $cfT = sec_cf_total($cf);
@@ -62,6 +63,10 @@ table.t th{color:var(--muted);font-weight:700}
 .hostg{margin:12px 0 0}.hostg h3{margin:0 0 4px;font-size:15px}
 .tk{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:6px;padding:4px 0;border-top:1px solid var(--edge);font-size:14px}
 .tk .who{color:var(--muted);font-size:13px;white-space:nowrap}
+.kd{display:inline-block;font-size:12px;padding:0 6px;border-radius:9px;margin-left:4px;font-weight:700;white-space:nowrap}
+.kd-os{background:#e3edf9;color:#1d4f91}.kd-db{background:#f3e6f7;color:#6b2a86}
+.osdb{display:grid;grid-template-columns:1fr 1fr;gap:16px}.osdb h3{margin:0 0 4px;font-size:15px}
+@media (max-width:900px){.osdb{grid-template-columns:1fr}}
 .keybox{border:2px solid var(--red)}
 .ki{padding:10px 0;border-top:1px solid var(--edge)}.ki:first-of-type{border-top:0}
 .ki h3{margin:0 0 4px;font-size:16px}.ki h3 .hn{color:var(--red)}
@@ -130,6 +135,22 @@ table.t th{color:var(--muted);font-weight:700}
     <?php endif; ?>
   </div>
 
+  <div class="box" id="osdb">
+    <div class="sec"><h2>🧱 作業系統與資料庫問題</h2><?= stamp($tkSt) ?><small>從未結資安票標題分類；一張票可同時屬兩類</small></div>
+    <?php if ($tkN === null): ?><p class="stale">未知：沒有收集資料。</p>
+    <?php else: ?><div class="osdb">
+      <?php foreach (['os', 'db'] as $kd): ?><div>
+        <h3><span class="kd kd-<?= $kd ?>"><?= h(sec_kind_label($kd)) ?></span>　<span class="meta"><?= count($osdb[$kd]) ?> 張<?= $tkSt['ok'] ? '' : '（上次成功的結果）' ?></span></h3>
+        <?php if (!$osdb[$kd]): ?><p class="meta<?= $tkSt['ok'] ? '' : ' stale' ?>"><?= $tkSt['ok'] ? '目前沒有。' : '上次成功的結果沒有；目前狀態未知。' ?></p><?php endif; ?>
+        <?php foreach ($osdb[$kd] as $t): ?>
+          <div class="tk"><span class="sv-<?= h($t['sev'] ?? '') ?>"><?= h(sec_sev_label((string)($t['sev'] ?? ''))) ?></span>
+            <span><b><?= h($t['host'] ?? '') ?></b>　<?= h(sec_short_title((string)$t['title'], (string)($t['host'] ?? ''))) ?></span>
+            <span class="who"><?= h(implode('、', (array)($t['who'] ?? [])) ?: '未指派') ?>｜<span class="<?= !empty($t['overdue']) ? 'late' : '' ?>">到期 <?= h(($t['due'] ?? '') ?: '—') ?></span></span></div>
+        <?php endforeach; ?></div>
+      <?php endforeach; ?></div>
+    <?php endif; ?>
+  </div>
+
   <div class="box" id="tickets">
     <div class="sec"><h2>📋 各主機未結資安問題</h2><?= stamp($tkSt) ?><small><?= $tkN === null ? '張數未知' : '共 ' . $tkN . ' 張' . ($tkSt['ok'] ? '' : '（上次成功的結果）') ?>（涵蓋 Planner 資訊部共同事務的未完成資安票）</small></div>
     <?php if ($tkN === null): ?><p class="stale">未知：沒有收集資料。</p>
@@ -138,7 +159,7 @@ table.t th{color:var(--muted);font-weight:700}
       <div class="hostg"><h3><?= h($host) ?>　<span class="meta"><?= count($items) ?> 張</span></h3>
       <?php foreach ($items as $t): ?>
         <div class="tk"><span class="sv-<?= h($t['sev'] ?? '') ?>"><?= h(sec_sev_label((string)($t['sev'] ?? ''))) ?></span>
-          <span><?= h(preg_replace('/^【資安】\s*[🔴🟠🟡🟢]?\s*/u', '', (string)$t['title'])) ?><?= !empty($t['boss']) ? ' <span class="tag">待主任</span>' : '' ?></span>
+          <span><?= h(preg_replace('/^【資安】\s*[🔴🟠🟡🟢]?\s*/u', '', (string)$t['title'])) ?><?= !empty($t['boss']) ? ' <span class="tag">待主任</span>' : '' ?><?php foreach (sec_ticket_kinds((string)$t['title']) as $kd): ?><span class="kd kd-<?= $kd ?>"><?= h(sec_kind_label($kd)) ?></span><?php endforeach; ?></span>
           <span class="who"><?= h(implode('、', (array)($t['who'] ?? [])) ?: '未指派') ?>｜<span class="<?= !empty($t['overdue']) ? 'late' : '' ?>">到期 <?= h($t['due'] ?: '—') ?></span></span></div>
       <?php endforeach; ?></div>
     <?php endforeach; ?>

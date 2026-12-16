@@ -114,5 +114,79 @@ file_put_contents($f, json_encode(['v' => 1, 'cf' => ['ok' => true]]));
 ok((sec_read($f)['v'] ?? 0) === 1, '正常檔讀得到');
 unlink($f);
 
+// 過期門檻 45 分鐘（15 分鐘排程連三輪沒更新）
+ok(sec_section_state(['ok' => true, 'at' => $now - 30 * 60], $now)['ok'] === true, '30 分鐘前成功＝正常');
+ok(sec_section_state(['ok' => true, 'at' => $now - 44 * 60], $now)['ok'] === true, '44 分鐘前成功＝正常');
+ok(sec_section_state(['ok' => true, 'at' => $now - 46 * 60], $now)['ok'] === false, '46 分鐘沒更新＝過期');
+
+// 作業系統／資料庫分類（熊哥 12/16）
+ok(sec_ticket_kinds('【資安】🔴 CCEAW2012：Windows Server 2012 R2 與 SQL 2012 已停止安全更新') === ['os', 'db'], '同時屬兩類');
+ok(sec_ticket_kinds('【資安】🔴 Kuo56：Windows Server 2003（2015 年已停止支援）') === ['os'], 'OS 停止支援');
+ok(sec_ticket_kinds('【資安】🟠 eclass：Moodle 主機 Ubuntu 20.04 標準支援已結束') === ['os'], 'Ubuntu');
+ok(sec_ticket_kinds('【資安】🟠 HQ：HQ 啟用 SMBv1') === ['os'], 'SMBv1 算作業系統設定');
+ok(sec_ticket_kinds('【資安】🟠 HQoffice：SQL Server 2016 已過延伸支援') === ['db'], 'SQL Server 版本只算資料庫，不因 Server 字樣算作業系統');
+ok(sec_ticket_kinds('【資安】🔴 HQ：網站用 jackchiang（sysadmin）連資料庫＋web.config 明文密碼') === ['db'], '資料庫帳號');
+ok(sec_ticket_kinds('【資安】🟠 HQ：SQL 帳號：sa 啟用、密碼原則未套用') === ['db'], 'SQL 帳號');
+ok(sec_ticket_kinds('【資安】🔴 Nymphas：食物銀行 FOODBANK 資料庫 14 個月沒有備份') === ['db'], '資料庫備份');
+ok(sec_ticket_kinds('【資安】11/15 SQL 注入掃描 www.ccra.org.tw') === [], 'SQL 注入是網站問題，不算資料庫');
+ok(sec_ticket_kinds('【資安】🔴 GLS 線上商城：結帳金額由瀏覽器傳入') === [], '網站程式問題不分類');
+ok(sec_ticket_kinds('【資安】🟠 700H：DMZ_to_DMZ 全開') === [], '防火牆規則不分類');
+$o = sec_osdb([
+    ['title' => 'x：SQL Server 2016 已過支援', 'host' => 'Nymphas', 'sev' => 'mid'],
+    ['title' => 'x：Windows Server 2003', 'host' => 'Wang40', 'sev' => 'high'],
+    ['title' => 'x：SQL 2012 與 Windows Server 2012', 'host' => 'CCEAW2012', 'sev' => 'high'],
+    ['title' => 'x：SQL 稽核未啟用', 'host' => 'HQ', 'sev' => 'low'],
+    ['title' => 'x：SQL 無風險標記', 'host' => 'A'],
+    ['title' => 'x：GLS 金額', 'host' => 'GLS', 'sev' => 'high'],
+    'bad', ['host' => 'no-title'], ['title' => ['array'], 'host' => 'z'],
+]);
+ok(array_column($o['os'], 'host') === ['CCEAW2012', 'Wang40'], 'OS 依風險再依主機：' . implode(',', array_column($o['os'], 'host')));
+ok(array_column($o['db'], 'host') === ['CCEAW2012', 'Nymphas', 'HQ', 'A'], 'DB 高→中→低→未標：' . implode(',', array_column($o['db'], 'host')));
+ok(sec_osdb([]) === ['os' => [], 'db' => []], '空清單');
+// 大沈 12/16 第八次複審：中英文、大小寫、整詞邊界
+ok(sec_ticket_kinds('SQL injection 網站程式修補') === [], 'SQL injection 不算資料庫');
+ok(sec_ticket_kinds('sql Injection 掃描') === [], '小寫 sql injection 不算資料庫');
+ok(sec_ticket_kinds('SQLi 掃描結果') === [], 'SQLi 不算資料庫');
+ok(sec_ticket_kinds('SQL注入（無空白）') === [], 'SQL注入無空白也不算');
+ok(sec_ticket_kinds('ubuntu 安全更新') === ['os'], '小寫 ubuntu 算作業系統');
+ok(sec_ticket_kinds('UBUNTU 22.04') === ['os'], '大寫 UBUNTU');
+ok(sec_ticket_kinds('windows server 更新') === ['os'], '小寫 windows');
+ok(sec_ticket_kinds('Linux 主機核心更新') === ['os'], 'Linux');
+ok(sec_ticket_kinds('ssh 密碼登入') === ['os'], '小寫 ssh');
+ok(sec_ticket_kinds('mssql 版本過舊') === ['db'], 'mssql');
+ok(sec_ticket_kinds('mysql 帳號') === ['db'], '小寫 mysql');
+ok(sec_ticket_kinds('PostgreSQL 18 升級') === ['db'], 'PostgreSQL 不被 SQL 注入排除');
+ok(sec_ticket_kinds('MariaDB root 遠端登入') === ['db'], 'MariaDB');
+ok(sec_ticket_kinds('sql server 2016') === ['db'], '小寫 sql server');
+ok(sec_ticket_kinds('NLAB 專案') === [], 'NLAB 不是 NLA');
+ok(sec_ticket_kinds('DSMX 報表') === [], 'DSMX 不是 DSM');
+ok(sec_ticket_kinds('Windowsill 文件') === [], 'Windowsill 不是 Windows');
+ok(sec_ticket_kinds('MySQLx 工具') === [], 'MySQLx 不是 MySQL');
+ok(sec_ticket_kinds('NoSQL 評估') === [], 'NoSQL 不算');
+ok(sec_ticket_kinds('visa 啟用') === [], 'visa 啟用 不是 sa 啟用');
+ok(sec_ticket_kinds('Wang40：Windows Server 2003 與 SQL 2000') === ['os', 'db'], '兩類同時');
+ok(sec_short_title('【資安】🔴 Kuo56：Windows Server 2003', 'Kuo56') === 'Windows Server 2003', '去標籤與主機名');
+ok(sec_short_title('【暫緩】【資安】🟡 CCEAW2012、May41：本機密碼原則', 'CCEAW2012') === 'CCEAW2012、May41：本機密碼原則', '冒號前不是單一主機名就保留');
+ok(sec_short_title('資料庫加密分層規劃：逐台現況與做法', '其他／跨主機') === '資料庫加密分層規劃：逐台現況與做法', '沒有主機前綴的標題不可被截掉');
+ok(sec_short_title('【資安】主機架構圖＋網站／資料庫', '其他／跨主機') === '主機架構圖＋網站／資料庫', '只去標籤');
+
+
+// 設備段：刷新失敗（大沈 12/16 第九次複審）
+$zcOk = ['at' => $now - 120, 'hosts' => []];
+$z = sec_zbx_state($zcOk, '', $now);
+ok($z['ok'] === true && $z['at'] === $now - 120, '刷新成功、兩分鐘前＝正常');
+$z = sec_zbx_state($zcOk, '暫時讀不到 Zabbix，以下為上次取得的資料。', $now);
+ok($z['ok'] === false && $z['at'] === $now - 120 && str_contains($z['note'], '刷新失敗') && str_contains($z['note'], '目前狀態未知'), '刷新失敗即使兩分鐘內也標未知、保留上次時間');
+$z = sec_zbx_state(['at' => $now - 20 * 60, 'hosts' => []], '', $now);
+ok($z['ok'] === false && str_contains($z['note'], '目前狀態未知'), '刷新成功但快取 20 分鐘＝過期');
+$z = sec_zbx_state(null, '讀不到 Zabbix，請稍後再試。', $now);
+ok($z['ok'] === false && $z['at'] === null, '沒有快取又刷新失敗＝無資料');
+ok(sec_zbx_state(null, '', $now)['note'] === '尚無資料', '沒有快取＝尚無資料');
+$z = sec_zbx_state(['at' => '123', 'hosts' => []], '', $now);
+ok($z['ok'] === false, 'at 型別錯誤不採用');
+$k = sec_key_header(['tickets' => [], 'zbx' => [], 'backups' => []], ['tickets' => true, 'zbx' => true, 'backups' => true],
+    ['tickets' => true, 'zbx' => sec_zbx_state($zcOk, 'x', $now)['ok'], 'backups' => true]);
+ok($k['empty_stale'] === true && !str_contains($k['empty'], '目前沒有高風險'), '置頂匯總：設備刷新失敗時不可說目前沒有高風險');
+
 echo "security_test: $pass pass, $fail fail\n";
 exit($fail ? 1 : 0);
