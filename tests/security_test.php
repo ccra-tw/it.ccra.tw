@@ -96,6 +96,16 @@ ok(!sec_backup_unknown(['at' => '2026-12-16T02:17:02+08:00']), '有效時間不�
 $k = sec_key_issues([], [], [['name' => 'a', 'at' => null], ['name' => 'b', 'at' => date('c', $now)]], $now);
 ok(count($k['backups']) === 1 && $k['backups'][0]['name'] === 'a', '未知備份列入置頂、正常的不列');
 
+// 大沈 12/16 第三次複審：資安票新鮮時間、items=[]、缺 count → 置頂與明細一樣是未知
+$fresh = ['ok' => true, 'at' => $now, 'note' => ''];
+$tkNoCount = ['ok' => true, 'at' => $now, 'items' => []];
+$kn = sec_key_known($tkNoCount, $fresh, ['at' => $now, 'hosts' => []], $fresh, ['ok' => true, 'at' => $now, 'items' => []], $fresh);
+ok($kn['tickets'] === false && sec_ticket_count($tkNoCount) === null, '缺 count 的資安票在置頂也判為不完整');
+$h = sec_key_header(['tickets' => [], 'zbx' => [], 'backups' => []], $kn, ['tickets' => true, 'zbx' => true, 'backups' => true]);
+ok(in_array('高風險資安票 未知', $h['parts'], true) && str_starts_with((string)$h['empty'], '未知：'), '缺 count 時置頂不說 0 張、不說目前沒有：' . implode('、', $h['parts']));
+$kn2 = sec_key_known(['ok' => true, 'at' => $now, 'count' => 0, 'items' => []], $fresh, ['at' => $now], $fresh, ['ok' => true, 'at' => $now, 'items' => []], $fresh);
+ok($kn2 === ['tickets' => true, 'zbx' => true, 'backups' => true], '三來源都完整時皆為 true');
+
 // sec_read：壞檔回空陣列
 $f = tempnam(sys_get_temp_dir(), 'sec');
 file_put_contents($f, '{bad');

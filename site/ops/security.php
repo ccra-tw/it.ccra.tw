@@ -22,10 +22,10 @@ $groups = sec_tickets_by_host(is_array($tk['items'] ?? null) ? $tk['items'] : []
 $key = sec_key_issues(is_array($tk['items'] ?? null) ? $tk['items'] : [], $probs, is_array($bk['items'] ?? null) ? $bk['items'] : [], $now);
 $keyN = count($key['tickets']) + count($key['zbx']) + count($key['backups']);
 $cfT = sec_cf_total($cf);
+$tkN = sec_ticket_count($tk);   // 置頂與明細共用同一個完整性判定（大沈 12/16 第三次複審）
 $kh  = sec_key_header($key,
-    ['tickets' => $tkSt['at'] !== null && is_array($tk['items'] ?? null), 'zbx' => $zc !== null && $zSt['at'] !== null, 'backups' => $bkSt['at'] !== null && is_array($bk['items'] ?? null)],
+    sec_key_known($tk, $tkSt, $zc, $zSt, $bk, $bkSt),
     ['tickets' => $tkSt['ok'], 'zbx' => $zSt['ok'], 'backups' => $bkSt['ok']]);
-$tkN = sec_ticket_count($tk);
 
 function stamp(array $st): string {
     $t = '資料時間 ' . tw($st['at']);

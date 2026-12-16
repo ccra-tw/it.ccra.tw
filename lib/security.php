@@ -110,6 +110,14 @@ function zbx_sev_label(int $s): string {
 // 嚴重以上設備告警、逾時備份。回傳 ['tickets'=>[], 'zbx'=>[], 'backups'=>[]]
 // 置頂區的標頭與空狀態：每個來源分「有成功資料（known）」「是否最新（fresh）」。
 // 沒有成功紀錄的來源一律寫未知，不寫 0；全部來源都有資料且最新，才可以說「目前沒有高風險項目」。
+// 置頂區各來源是否「有完整資料」：與各段明細用同一套判定（資安票＝sec_ticket_count 不為 null；備份＝items 是陣列）。
+function sec_key_known($tk, array $tkSt, $zc, array $zSt, $bk, array $bkSt): array {
+    return [
+        'tickets' => $tkSt['at'] !== null && sec_ticket_count($tk) !== null,
+        'zbx'     => $zc !== null && $zSt['at'] !== null,
+        'backups' => $bkSt['at'] !== null && is_array($bk['items'] ?? null),
+    ];
+}
 function sec_key_header(array $key, array $known, array $fresh): array {
     $label = ['tickets' => ['高風險資安票', '張'], 'zbx' => ['嚴重設備告警', '件'], 'backups' => ['備份逾時或未知', '項']];
     $parts = []; $unknown = [];
