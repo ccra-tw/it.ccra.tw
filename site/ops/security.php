@@ -1,0 +1,120 @@
+<?php
+// 戰情室次頁：資安戰情（熊哥 2026-12-13 交辦，Planner -E67UgIE；指標依大沈 12/13 v0）。只給資訊部看。
+// 資料：security.json（本機 sec_dashboard.py 每小時推）＋ zabbix_cache.json（設備監控同一份）。讀檔與整理見 lib/security.php。
+require '/var/www/it-lib/access.php';
+require '/var/www/it-lib/itstaff.php';
+require '/var/www/it-lib/zabbix.php';
+require '/var/www/it-lib/security.php';
+$email = strtolower(access_identity()['email']);
+if (!is_it_staff($email)) { http_response_code(403); exit('戰情室只開放給資訊部帳號。'); }
+function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+function tw($ts) { return $ts ? date('m/d H:i', $ts) : '—'; }
+
+$now = time();
+$sd  = sec_read();
+$zc  = zbx_cache_read(STATE_DIR . '/zabbix_cache.json');
+$zSt = sec_section_state($zc ? ['ok' => true, 'at' => (int)($zc['at'] ?? 0)] : null, $now, SEC_ZBX_STALE_SEC);
+$cf  = $sd['cf'] ?? null;       $cfSt = sec_section_state($cf, $now);
+$tk  = $sd['tickets'] ?? null;  $tkSt = sec_section_state($tk, $now);
+$bk  = $sd['backups'] ?? null;  $bkSt = sec_section_state($bk, $now);
+$probs = sec_zbx_problems($zc);
+$groups = sec_tickets_by_host(is_array($tk['items'] ?? null) ? $tk['items'] : []);
+
+function stamp(array $st): string {
+    $t = '資料時間 ' . tw($st['at']);
+    return $st['ok'] ? '<small>' . h($t) . '</small>' : '<small class="stale">⚠ ' . h($t . '｜' . $st['note']) . '</small>';
+}
+?>
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>資安戰情｜戰情室</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Noto+Sans+TC:wght@400;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/site.css?v=dev">
+<link rel="stylesheet" href="/assets/form.css?v=dev">
+<script src="/assets/whoami.js?v=dev" defer></script>
+<script src="/assets/footer.js?v=dev" defer></script>
+<style>
+.sec{display:flex;align-items:baseline;gap:10px;margin:0 0 10px;flex-wrap:wrap}
+.sec h2{margin:0;font-size:18px;white-space:nowrap}
+.sec small{color:var(--muted)}
+.stale{color:var(--red);font-weight:700}
+.meta{color:var(--muted);font-size:13px}
+.big{font-size:28px;font-weight:800}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th,table.t td{text-align:left;padding:5px 6px;border-top:1px solid var(--edge);vertical-align:top;overflow-wrap:anywhere}
+table.t th{color:var(--muted);font-weight:700}
+.num{text-align:right;white-space:nowrap}
+.sv-high,.sv-5,.sv-4{color:var(--red);font-weight:700}
+.sv-mid,.sv-3{color:#c46a00;font-weight:700}
+.late{color:var(--red);font-weight:700}
+.hostg{margin:12px 0 0}.hostg h3{margin:0 0 4px;font-size:15px}
+.tk{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:6px;padding:4px 0;border-top:1px solid var(--edge);font-size:14px}
+.tk .who{color:var(--muted);font-size:13px;white-space:nowrap}
+@media (max-width:600px){.tk{grid-template-columns:2.2em minmax(0,1fr)}.tk .who{grid-column:2}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <p><a href="./">← 回戰情室</a></p>
+
+  <div class="box" id="zbx">
+    <div class="sec"><h2>🖥️ 設備未解除告警</h2><?= stamp($zSt) ?></div>
+    <?php if (!$zc): ?><p class="stale">讀不到設備監控資料，請到 <a href="https://mon.ccra.tw/" target="_blank" rel="noopener">Zabbix</a> 查看。</p>
+    <?php elseif (!$probs): ?><p>目前沒有警告以上的告警。</p>
+    <?php else: ?>
+      <table class="t"><tr><th>等級</th><th>主機</th><th>告警</th><th>開始</th></tr>
+      <?php foreach ($probs as $p): ?>
+        <tr><td class="sv-<?= (int)$p['sev'] ?>"><?= h(zbx_sev_label($p['sev'])) ?></td><td><?= h($p['host']) ?></td><td><?= h($p['name']) ?></td><td class="num"><?= h(tw($p['clock'])) ?></td></tr>
+      <?php endforeach; ?></table>
+    <?php endif; ?>
+  </div>
+
+  <div class="box" id="cf">
+    <div class="sec"><h2>🛡️ Cloudflare 近 24 小時擋下</h2><?= stamp($cfSt) ?></div>
+    <?php if (!is_array($cf['zones'] ?? null)): ?><p class="stale">尚無資料。</p>
+    <?php else: ?>
+      <p><span class="big"><?= number_format((int)($cf['total'] ?? 0)) ?></span> 次<?= !empty($cf['partial']) ? '　<span class="stale">部分網域查詢失敗，總數偏少</span>' : '' ?></p>
+      <table class="t"><tr><th>網域</th><th class="num">擋下</th><th>主要規則（抽樣）</th></tr>
+      <?php foreach ($cf['zones'] as $z): if (!is_array($z)) continue; ?>
+        <tr><td><?= h($z['name'] ?? '?') ?></td>
+        <?php if (isset($z['err'])): ?><td class="num stale">查詢失敗</td><td class="meta"><?= h($z['err']) ?></td>
+        <?php else: ?><td class="num"><?= number_format((int)($z['blocked'] ?? 0)) ?></td>
+          <td><?php foreach (array_slice($z['top'] ?? [], 0, 5) as $r) echo h($r['rule'] ?: $r['source']) . ' <span class="meta">×' . (int)$r['n'] . '</span><br>'; ?>
+          <?= !empty($z['sampled']) ? '<span class="meta">（事件超過 1000 筆，規則排名為抽樣）</span>' : '' ?></td>
+        <?php endif; ?></tr>
+      <?php endforeach; ?></table>
+    <?php endif; ?>
+  </div>
+
+  <div class="box" id="tickets">
+    <div class="sec"><h2>📋 各主機未結資安問題</h2><?= stamp($tkSt) ?><small>共 <?= (int)($tk['count'] ?? 0) ?> 張（Planner 資訊部共同事務）</small></div>
+    <?php if (!$groups): ?><p<?= $tkSt['ok'] ? '' : ' class="stale"' ?>><?= $tkSt['ok'] ? '目前沒有未結的資安票。' : '尚無資料。' ?></p><?php endif; ?>
+    <?php foreach ($groups as $host => $items): ?>
+      <div class="hostg"><h3><?= h($host) ?>　<span class="meta"><?= count($items) ?> 張</span></h3>
+      <?php foreach ($items as $t): ?>
+        <div class="tk"><span class="sv-<?= h($t['sev'] ?? '') ?>"><?= h(sec_sev_label((string)($t['sev'] ?? ''))) ?></span>
+          <span><?= h(preg_replace('/^【資安】\s*[🔴🟠🟡🟢]?\s*/u', '', (string)$t['title'])) ?><?= !empty($t['boss']) ? ' <span class="tag">待主任</span>' : '' ?></span>
+          <span class="who"><?= h(implode('、', (array)($t['who'] ?? [])) ?: '未指派') ?>｜<span class="<?= !empty($t['overdue']) ? 'late' : '' ?>">到期 <?= h($t['due'] ?: '—') ?></span></span></div>
+      <?php endforeach; ?></div>
+    <?php endforeach; ?>
+  </div>
+
+  <div class="box" id="backups">
+    <div class="sec"><h2>💾 備份最後成功時間</h2><?= stamp($bkSt) ?></div>
+    <?php if (!is_array($bk['items'] ?? null) || !$bk['items']): ?><p class="stale">尚無資料。</p>
+    <?php else: ?>
+      <table class="t"><tr><th>備份</th><th class="num">最後成功</th></tr>
+      <?php foreach ($bk['items'] as $b): if (!is_array($b)) continue; $late = sec_backup_late($b, $now); ?>
+        <tr><td><?= h($b['name'] ?? '?') ?></td><td class="num <?= $late ? 'late' : '' ?>"><?= h(tw(strtotime((string)($b['at'] ?? '')) ?: 0)) ?><?= $late ? '（逾時）' : '' ?></td></tr>
+      <?php endforeach; ?></table>
+    <?php endif; ?>
+    <p class="meta">主機修補狀態、WordPress 待更新、新 CVE 比對三項，待檢查人定版後加入。</p>
+  </div>
+</main>
+</body>
+</html>

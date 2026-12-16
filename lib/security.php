@@ -1,0 +1,74 @@
+<?php
+// 戰情室「資安戰情」頁的讀檔與整理（Planner -E67UgIE，熊哥 12/13 交辦；指標依大沈 12/13 v0）。
+// 資料：STATE_DIR/security.json（本機 sec_dashboard.py 收集後推上來：Cloudflare、資安票、備份）
+//       STATE_DIR/zabbix_cache.json（設備監控同一份，未解除告警）
+// 規則（大沈 v0）：每段都標資料時間；收集失敗時保留上次的值並標「資料過期」；只有完整查詢回空才顯示 0。
+
+const SEC_STALE_SEC = 2 * 3600;      // 收集排程每小時一次，超過兩小時沒更新就算過期
+const SEC_ZBX_STALE_SEC = 15 * 60;   // 設備監控快取每分鐘刷新，15 分鐘沒動就算過期
+
+function sec_read(?string $file = null): array {
+    $file = $file ?? STATE_DIR . '/security.json';
+    $d = is_file($file) ? json_decode((string)file_get_contents($file), true) : null;
+    return is_array($d) ? $d : [];
+}
+
+// 一段資料的狀態：['ok'=>bool, 'at'=>int|null, 'note'=>string]
+// ok=false 表示沒有資料、上次收集失敗、或太久沒更新——頁面要把數字標成「可能不是最新」，不可當成 0
+function sec_section_state($sec, int $now, int $staleSec = SEC_STALE_SEC): array {
+    if (!is_array($sec) || !isset($sec['at']) || !is_int($sec['at'])) {
+        return ['ok' => false, 'at' => null, 'note' => '尚無資料'];
+    }
+    if (($sec['ok'] ?? false) !== true) {
+        return ['ok' => false, 'at' => $sec['at'], 'note' => '最近一次收集失敗，顯示的是上次成功的資料'];
+    }
+    if ($now - $sec['at'] > $staleSec) {
+        return ['ok' => false, 'at' => $sec['at'], 'note' => '超過 ' . intdiv($staleSec, 3600 ?: 1) . ' 小時沒有更新'];
+    }
+    return ['ok' => true, 'at' => $sec['at'], 'note' => ''];
+}
+
+// Zabbix 未解除告警（警告以上，severity >= 2），依嚴重度、時間排序
+function sec_zbx_problems(?array $zc): array {
+    $out = [];
+    if (!$zc || !isset($zc['hosts']) || !is_array($zc['hosts'])) return $out;
+    foreach ($zc['hosts'] as $h) {
+        if (!is_array($h) || !isset($h['problems']) || !is_array($h['problems'])) continue;
+        foreach ($h['problems'] as $p) {
+            if (!is_array($p) || !is_int($p['severity'] ?? null) || $p['severity'] < 2) continue;
+            $out[] = ['host' => (string)($h['name'] ?? $h['host'] ?? '?'), 'name' => (string)($p['name'] ?? ''),
+                      'sev' => $p['severity'], 'clock' => (int)($p['clock'] ?? 0)];
+        }
+    }
+    usort($out, fn($a, $b) => [$b['sev'], $b['clock']] <=> [$a['sev'], $a['clock']]);
+    return $out;
+}
+
+// 資安票依主機歸群；「其他／跨主機」放最後
+function sec_tickets_by_host(array $items): array {
+    $g = [];
+    foreach ($items as $t) {
+        if (!is_array($t) || !isset($t['title'])) continue;
+        $g[(string)($t['host'] ?? '其他／跨主機')][] = $t;
+    }
+    uksort($g, function ($a, $b) {
+        $oa = $a === '其他／跨主機'; $ob = $b === '其他／跨主機';
+        return $oa !== $ob ? ($oa ? 1 : -1) : strcasecmp($a, $b);
+    });
+    return $g;
+}
+
+// 備份：超過 max_h 小時沒有新的成功紀錄就標紅
+function sec_backup_late(array $b, int $now): bool {
+    $t = isset($b['at']) ? strtotime((string)$b['at']) : false;
+    if ($t === false) return true;
+    return $now - $t > 3600 * (int)($b['max_h'] ?? 30);
+}
+
+function sec_sev_label(string $s): string {
+    return ['high' => '高', 'mid' => '中', 'low' => '低'][$s] ?? '—';
+}
+
+function zbx_sev_label(int $s): string {
+    return [2 => '警告', 3 => '一般', 4 => '嚴重', 5 => '災難'][$s] ?? (string)$s;
+}

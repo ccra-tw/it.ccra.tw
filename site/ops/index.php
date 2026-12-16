@@ -499,6 +499,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <div class="sec" style="margin:0"><h2>💻 個人電腦</h2><small>GLPI 回報與未裝 GLPI 的電腦 →</small></div>
   </a>
 
+  <a class="box hostbox" href="security.php" id="security">
+    <div class="sec" style="margin:0"><h2>🛡️ 資安戰情</h2><small>設備告警、Cloudflare 擋下、各主機未結資安問題、備份 →</small></div>
+  </a>
+
   <a class="box hostbox" href="systems.php" id="systems">
     <div class="sec" style="margin:0"><h2>🚀 已上線系統</h2><small>查看已上線系統 →</small></div>
   </a>
