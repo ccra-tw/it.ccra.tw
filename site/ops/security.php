@@ -22,6 +22,9 @@ $groups = sec_tickets_by_host(is_array($tk['items'] ?? null) ? $tk['items'] : []
 $key = sec_key_issues(is_array($tk['items'] ?? null) ? $tk['items'] : [], $probs, is_array($bk['items'] ?? null) ? $bk['items'] : [], $now);
 $keyN = count($key['tickets']) + count($key['zbx']) + count($key['backups']);
 $cfT = sec_cf_total($cf);
+$kh  = sec_key_header($key,
+    ['tickets' => $tkSt['at'] !== null && is_array($tk['items'] ?? null), 'zbx' => $zc !== null && $zSt['at'] !== null, 'backups' => $bkSt['at'] !== null && is_array($bk['items'] ?? null)],
+    ['tickets' => $tkSt['ok'], 'zbx' => $zSt['ok'], 'backups' => $bkSt['ok']]);
 $tkN = sec_ticket_count($tk);
 
 function stamp(array $st): string {
@@ -72,16 +75,18 @@ table.t th{color:var(--muted);font-weight:700}
   <p><a href="./">← 回戰情室</a></p>
 
   <div class="box keybox" id="key">
-    <div class="sec"><h2>🚨 重點問題</h2><small>高風險資安票 <?= count($key['tickets']) ?> 張<?= $key['zbx'] ? '、嚴重設備告警 ' . count($key['zbx']) . ' 件' : '' ?><?= $key['backups'] ? '、逾時備份 ' . count($key['backups']) . ' 項' : '' ?></small><?= stamp($tkSt) ?></div>
-    <?php if (!$tkSt['ok'] || !$zSt['ok'] || !$bkSt['ok']): ?><p class="stale">部分來源不是最新（看各段的資料時間），以下以各來源上次成功的結果列出，可能有遺漏。</p><?php endif; ?>
-    <?php if (!$keyN): ?><p<?= ($tkSt['ok'] && $zSt['ok'] && $bkSt['ok']) ? '' : ' class="stale"' ?>><?= ($tkSt['ok'] && $zSt['ok'] && $bkSt['ok']) ? '目前沒有高風險項目。' : '上次成功的結果沒有高風險項目；目前狀態未知。' ?></p><?php endif; ?>
+    <div class="sec"><h2>🚨 重點問題</h2><small><?= h(implode('、', $kh['parts'])) ?></small><?= stamp($tkSt) ?></div>
+    <?php if ($keyN && !$kh['all_fresh']): ?><p class="stale">部分來源<?= $kh['unknown'] ? '（' . h(implode('、', $kh['unknown'])) . '）沒有成功的收集紀錄，' : '不是最新，' ?>以下只列有資料的來源，可能有遺漏。</p><?php endif; ?>
+    <?php if ($kh['empty'] !== null): ?><p<?= $kh['empty_stale'] ? ' class="stale"' : '' ?>><?= h($kh['empty']) ?></p><?php endif; ?>
     <?php foreach ($key['zbx'] as $p): ?>
       <div class="ki"><h3><span class="hn"><?= h($p['host']) ?></span>　設備告警（<?= h(zbx_sev_label($p['sev'])) ?>）</h3>
         <dl><dt>狀況</dt><dd><?= h($p['name']) ?>（<?= h(tw($p['clock'])) ?> 起）</dd></dl></div>
     <?php endforeach; ?>
     <?php foreach ($key['backups'] as $b): ?>
-      <div class="ki"><h3><span class="hn"><?= h($b['name'] ?? '?') ?></span>　備份逾時</h3>
-        <dl><dt>狀況</dt><dd>最後成功 <?= h(tw(strtotime((string)($b['at'] ?? '')) ?: 0)) ?>，已超過 <?= (int)($b['max_h'] ?? 30) ?> 小時沒有新的成功備份</dd></dl></div>
+      <?php if (sec_backup_unknown($b)): ?><div class="ki"><h3><span class="hn"><?= h($b['name'] ?? '?') ?></span>　備份成功時間未知</h3>
+        <dl><dt>狀況</dt><dd>找不到可驗證的成功備份<?= !empty($b['evidence']) ? '（' . h($b['evidence']) . '）' : '' ?></dd></dl></div>
+      <?php else: ?><div class="ki"><h3><span class="hn"><?= h($b['name'] ?? '?') ?></span>　備份逾時</h3>
+        <dl><dt>狀況</dt><dd>最後成功 <?= h(tw(strtotime((string)$b['at']))) ?>，已超過 <?= (int)($b['max_h'] ?? 30) ?> 小時沒有新的成功備份</dd></dl></div><?php endif; ?>
     <?php endforeach; ?>
     <?php foreach ($key['tickets'] as $t): $br = is_array($t['brief'] ?? null) ? $t['brief'] : []; ?>
       <div class="ki"><h3><span class="hn"><?= h($t['host'] ?? '') ?></span>　<?= h(preg_replace('/^【資安】\s*[🔴🟠🟡🟢]?\s*[^：]*：/u', '', (string)$t['title'])) ?></h3>
@@ -113,10 +118,11 @@ table.t th{color:var(--muted);font-weight:700}
       <p><span class="big"><?= h($cfT['num']) ?></span><?= $cfT['num'] === '未知' ? '' : ' 次' ?><?= $cfT['note'] ? '　<span class="stale">' . h($cfT['note']) . '</span>' : '' ?><?= $cfSt['ok'] ? '' : '　<span class="stale">（上次成功的結果）</span>' ?></p>
       <p class="meta">涵蓋 <?= $cfT['ok_zones'] ?> 個網域<?= $cfT['bad_zones'] ? '（另 ' . $cfT['bad_zones'] . ' 個查詢失敗）' : '' ?>；規則排名取自防火牆事件抽樣，每區最多 1000 筆。</p>
       <table class="t"><tr><th>網域</th><th class="num">擋下</th><th>主要規則（抽樣）</th></tr>
-      <?php foreach ($cf['zones'] as $z): if (!is_array($z)) continue; ?>
+      <?php foreach ($cf['zones'] as $z): if (!is_array($z)) { ?><tr><td>?</td><td class="num stale">未知</td><td class="meta">資料格式錯誤，未計入總數</td></tr><?php continue; } ?>
         <tr><td><?= h($z['name'] ?? '?') ?></td>
         <?php if (isset($z['err'])): ?><td class="num stale">查詢失敗</td><td class="meta"><?= h($z['err']) ?></td>
-        <?php else: ?><td class="num"><?= number_format((int)($z['blocked'] ?? 0)) ?></td>
+        <?php elseif (!sec_zone_valid($z)): ?><td class="num stale">未知</td><td class="meta">資料缺漏，未計入總數</td>
+        <?php else: ?><td class="num"><?= number_format($z['blocked']) ?></td>
           <td><?php foreach (array_slice($z['top'] ?? [], 0, 5) as $r) echo h($r['rule'] ?: $r['source']) . ' <span class="meta">×' . (int)$r['n'] . '</span><br>'; ?>
           <?= !empty($z['sampled']) ? '<span class="meta">（事件超過 1000 筆，規則排名為抽樣）</span>' : '' ?></td>
         <?php endif; ?></tr>
@@ -142,9 +148,9 @@ table.t th{color:var(--muted);font-weight:700}
     <div class="sec"><h2>💾 備份最後成功時間</h2><?= stamp($bkSt) ?></div>
     <?php if (!is_array($bk['items'] ?? null) || !$bk['items']): ?><p class="stale">未知：沒有收集資料。</p>
     <?php else: ?>
-      <table class="t"><tr><th>備份</th><th class="num">最後成功</th></tr>
-      <?php foreach ($bk['items'] as $b): if (!is_array($b)) continue; $late = sec_backup_late($b, $now); ?>
-        <tr><td><?= h($b['name'] ?? '?') ?></td><td class="num <?= $late ? 'late' : '' ?>"><?= h(tw(strtotime((string)($b['at'] ?? '')) ?: 0)) ?><?= $late ? '（逾時）' : '' ?></td></tr>
+      <table class="t"><tr><th>備份</th><th class="num">最後成功</th><th>依據</th></tr>
+      <?php foreach ($bk['items'] as $b): if (!is_array($b)) continue; $unk = sec_backup_unknown($b); $late = !$unk && sec_backup_late($b, $now); ?>
+        <tr><td><?= h($b['name'] ?? '?') ?></td><?php if ($unk): ?><td class="num late">未知</td><?php else: ?><td class="num <?= $late ? 'late' : '' ?>"><?= h(tw(strtotime((string)$b['at']))) ?><?= $late ? '（逾時）' : '' ?></td><?php endif; ?><td class="meta"><?= h((string)($b['evidence'] ?? '')) ?></td></tr>
       <?php endforeach; ?></table>
     <?php endif; ?>
     <p class="meta">主機修補狀態、WordPress 待更新、新 CVE 比對三項，待檢查人定版後加入。</p>

@@ -67,6 +67,35 @@ ok(sec_ticket_count(['count' => 0, 'items' => []]) === 0, '完整查詢 0 張才
 ok(str_contains(sec_section_state(['ok' => true, 'at' => $now - 20 * 60], $now, SEC_ZBX_STALE_SEC)['note'], '15 分鐘'), '15 分鐘門檻用分鐘顯示');
 ok(sec_dur(7200) === '2 小時' && sec_dur(5400) === '1.5 小時', '小時門檻文字');
 
+// 大沈 12/16 22:31 複審：明細與總覽共用網域有效性
+ok(sec_zone_valid(['name' => 'a', 'blocked' => 7]) === true, '有整數 blocked 的網域有效');
+ok(sec_zone_valid(['name' => 'b']) === false, '缺 blocked 的網域無效（明細顯示未知，不顯示 0）');
+ok(sec_zone_valid(['name' => 'c', 'blocked' => 3, 'err' => 'x']) === false, '有 err 的網域無效');
+ok(sec_zone_valid(['name' => 'd', 'blocked' => '0']) === false, 'blocked 是字串時無效');
+ok(sec_zone_valid('x') === false, '非陣列無效');
+$c = sec_cf_total(['zones' => [['name' => 'a', 'blocked' => 7], ['name' => 'b'], ['name' => 'c', 'err' => 'x']]]);
+ok($c['num'] === '至少 7' && $c['bad_zones'] === 2, '大沈假資料：總覽至少 7、2 個網域不完整');
+
+// 置頂區：沒有成功紀錄的來源寫未知、不寫 0
+$none = ['tickets' => [], 'zbx' => [], 'backups' => []];
+$h = sec_key_header($none, ['tickets' => false, 'zbx' => false, 'backups' => false], ['tickets' => false, 'zbx' => false, 'backups' => false]);
+ok(!preg_grep('/ 0 /u', $h['parts']) && count(preg_grep('/未知$/u', $h['parts'])) === 3, '三個來源都無紀錄時標頭三項都寫未知：' . implode('、', $h['parts']));
+ok(str_starts_with($h['empty'], '未知：') && $h['empty_stale'], '三個來源都無紀錄時空狀態寫未知，不說沒有高風險：' . $h['empty']);
+$h = sec_key_header($none, ['tickets' => true, 'zbx' => false, 'backups' => true], ['tickets' => true, 'zbx' => false, 'backups' => true]);
+ok(str_contains($h['empty'], '嚴重設備告警') && str_starts_with($h['empty'], '未知：'), '單一來源無紀錄也不能說沒有高風險：' . $h['empty']);
+$h = sec_key_header($none, ['tickets' => true, 'zbx' => true, 'backups' => true], ['tickets' => true, 'zbx' => false, 'backups' => true]);
+ok($h['empty'] === '上次成功的結果沒有高風險項目；目前狀態未知。', '有紀錄但過期時寫上次結果');
+$h = sec_key_header($none, ['tickets' => true, 'zbx' => true, 'backups' => true], ['tickets' => true, 'zbx' => true, 'backups' => true]);
+ok($h['empty'] === '目前沒有高風險項目。' && !$h['empty_stale'], '三個來源都有且最新才說目前沒有');
+$h = sec_key_header(['tickets' => [['sev' => 'high']], 'zbx' => [], 'backups' => []], ['tickets' => true, 'zbx' => false, 'backups' => true], ['tickets' => true, 'zbx' => false, 'backups' => true]);
+ok($h['empty'] === null && !$h['all_fresh'] && $h['unknown'] === ['嚴重設備告警'], '有項目但部分來源未知時提示遺漏');
+
+// 備份：沒有經驗證的成功時間＝未知，並列入置頂
+ok(sec_backup_unknown(['name' => 'x', 'at' => null]) && sec_backup_unknown(['name' => 'x']) && sec_backup_unknown(['at' => 'bad-date']), '缺 at 或無法解析＝未知');
+ok(!sec_backup_unknown(['at' => '2026-12-16T02:17:02+08:00']), '有效時間不是未知');
+$k = sec_key_issues([], [], [['name' => 'a', 'at' => null], ['name' => 'b', 'at' => date('c', $now)]], $now);
+ok(count($k['backups']) === 1 && $k['backups'][0]['name'] === 'a', '未知備份列入置頂、正常的不列');
+
 // sec_read：壞檔回空陣列
 $f = tempnam(sys_get_temp_dir(), 'sec');
 file_put_contents($f, '{bad');

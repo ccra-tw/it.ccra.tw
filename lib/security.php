@@ -35,13 +35,16 @@ function sec_dur(int $sec): string {
 
 // Cloudflare 總數怎麼顯示（大沈 v0 定版：缺來源顯示未知、部分成功明示、完整查詢確定無資料才顯示 0）
 // 回傳 ['num'=>string, 'note'=>string, 'ok_zones'=>int, 'bad_zones'=>int]
+// 單一網域的擋下數是否可信：有陣列、沒有 err、blocked 是整數。總覽與明細共用這一個判斷（大沈 12/16）。
+function sec_zone_valid($z): bool {
+    return is_array($z) && !isset($z['err']) && is_int($z['blocked'] ?? null);
+}
 function sec_cf_total($cf): array {
     $zones = is_array($cf['zones'] ?? null) ? $cf['zones'] : null;
     if ($zones === null) return ['num' => '未知', 'note' => '沒有收集資料', 'ok_zones' => 0, 'bad_zones' => 0];
     $ok = 0; $bad = 0; $sum = 0;
     foreach ($zones as $z) {
-        if (!is_array($z)) { $bad++; continue; }
-        if (isset($z['err']) || !is_int($z['blocked'] ?? null)) { $bad++; continue; }
+        if (!sec_zone_valid($z)) { $bad++; continue; }
         $ok++; $sum += $z['blocked'];
     }
     if ($ok === 0) return ['num' => '未知', 'note' => '所有網域都查詢失敗', 'ok_zones' => 0, 'bad_zones' => $bad];
@@ -85,6 +88,10 @@ function sec_tickets_by_host(array $items): array {
 }
 
 // 備份：超過 max_h 小時沒有新的成功紀錄就標紅
+// 備份沒有經驗證的成功時間（at 缺或讀不懂）＝未知，與「有時間但逾時」分開。
+function sec_backup_unknown(array $b): bool {
+    return !isset($b['at']) || !is_string($b['at']) || strtotime($b['at']) === false;
+}
 function sec_backup_late(array $b, int $now): bool {
     $t = isset($b['at']) ? strtotime((string)$b['at']) : false;
     if ($t === false) return true;
@@ -101,12 +108,31 @@ function zbx_sev_label(int $s): string {
 
 // 置頂「重點問題」（熊哥 12/16「重點問題要再上方加強描述」）：高風險資安票（附發現／建議／最新進度）、
 // 嚴重以上設備告警、逾時備份。回傳 ['tickets'=>[], 'zbx'=>[], 'backups'=>[]]
+// 置頂區的標頭與空狀態：每個來源分「有成功資料（known）」「是否最新（fresh）」。
+// 沒有成功紀錄的來源一律寫未知，不寫 0；全部來源都有資料且最新，才可以說「目前沒有高風險項目」。
+function sec_key_header(array $key, array $known, array $fresh): array {
+    $label = ['tickets' => ['高風險資安票', '張'], 'zbx' => ['嚴重設備告警', '件'], 'backups' => ['備份逾時或未知', '項']];
+    $parts = []; $unknown = [];
+    foreach ($label as $k => [$name, $unit]) {
+        if (empty($known[$k])) { $parts[] = $name . ' 未知'; $unknown[] = $name; continue; }
+        $parts[] = $name . ' ' . count($key[$k] ?? []) . ' ' . $unit . (empty($fresh[$k]) ? '（上次成功的結果）' : '');
+    }
+    $n = count($key['tickets'] ?? []) + count($key['zbx'] ?? []) + count($key['backups'] ?? []);
+    $allFresh = !array_filter(array_keys($label), fn($k) => empty($known[$k]) || empty($fresh[$k]));
+    $empty = null; $emptyStale = false;
+    if ($n === 0) {
+        if ($unknown) { $empty = '未知：' . implode('、', $unknown) . '沒有成功的收集紀錄，無法判斷有沒有高風險項目。'; $emptyStale = true; }
+        elseif (!$allFresh) { $empty = '上次成功的結果沒有高風險項目；目前狀態未知。'; $emptyStale = true; }
+        else { $empty = '目前沒有高風險項目。'; }
+    }
+    return ['parts' => $parts, 'unknown' => $unknown, 'all_fresh' => $allFresh, 'empty' => $empty, 'empty_stale' => $emptyStale];
+}
 function sec_key_issues(array $items, array $probs, array $backups, int $now): array {
     $tk = array_values(array_filter($items, fn($t) => is_array($t) && ($t['sev'] ?? '') === 'high'));
     usort($tk, fn($a, $b) => [empty($a['overdue']) ? 1 : 0, ($a['due'] ?? '') ?: '9'] <=> [empty($b['overdue']) ? 1 : 0, ($b['due'] ?? '') ?: '9']);
     return [
         'tickets' => $tk,
         'zbx'     => array_values(array_filter($probs, fn($p) => $p['sev'] >= 4)),
-        'backups' => array_values(array_filter($backups, fn($b) => is_array($b) && sec_backup_late($b, $now))),
+        'backups' => array_values(array_filter($backups, fn($b) => is_array($b) && (sec_backup_unknown($b) || sec_backup_late($b, $now)))),
     ];
 }
