@@ -411,12 +411,12 @@ function rcpt_open_sig(iterable $rows): string {
     return hash('sha256', implode(',', $ids));
 }
 
-function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, string $who, ?string $expectSig = null): array {
+function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, string $who, ?string $expectSig = null, bool $keepQty = false): array {
     $d->beginTransaction();
     try {
         $b = rcpt_lock_draft($d, $batchId);
         if ($b['track'] !== '食') throw new RuntimeException('只有食字軌收據會印品項，這一批不需要套用');
-        $pick = rcpt_pick_resolve($d, $batchId, $raw);
+        $pick = rcpt_pick_resolve($d, $batchId, $raw, !$keepQty);
         $all = $d->prepare('SELECT id, row_no, receipt_no, void FROM donation WHERE batch_id = ? ORDER BY row_no FOR UPDATE'); $all->execute([$batchId]);
         $byId = [];
         foreach ($all as $r) $byId[(int)$r['id']] = $r;
@@ -437,6 +437,18 @@ function rcpt_bulk_items(PDO $d, int $batchId, ?array $rowIds, array $raw, strin
             }
         }
         if (!$targets) throw new RuntimeException('這一批沒有可以套用的列');
+        // 12/16 靖妍（B 批測試）：匯入的數量本來就對，只要換品名——「保留各列原本數量」只換品名、數量不動；限單品項，多品項的列整個拒絕
+        if ($keepQty) {
+            if (count($pick) !== 1) throw new RuntimeException('「保留各列原本數量」只能勾一個品項（只換品名）。這次沒有改任何一列。');
+            $hasIt = $d->prepare('SELECT 1 FROM donation_item WHERE donation_id = ? LIMIT 1');
+            foreach ($targets as $r) { $hasIt->execute([(int)$r['id']]); if ($hasIt->fetchColumn()) throw new RuntimeException("第 {$r['row_no']} 列是多品項收據，不能只換品名，請改用「照上面填的數量」或逐筆修改。這次沒有改任何一列。"); }
+            $upN = $d->prepare('UPDATE donation SET product = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?');
+            foreach ($targets as $r) $upN->execute([$pick[0]['product'], $who, (int)$r['id'], $batchId]);
+            rcpt_audit($d, $who, 'bulk_items', $batchId, '整批套用收據品名（' . ($rowIds === null ? '全部列' : '勾選的列') . '，數量不動）：' . count($targets) . ' 列 → ' . $pick[0]['product']
+                . '；列號 ' . implode(',', array_map(fn($r) => (int)$r['row_no'], array_slice($targets, 0, 200))) . (count($targets) > 200 ? '…' : ''));
+            $d->commit();
+            return ['rows' => count($targets), 'items' => $pick, 'keep_qty' => true];
+        }
         $del = $d->prepare('DELETE FROM donation_item WHERE donation_id = ?');
         $ins = $d->prepare('INSERT INTO donation_item (donation_id, product, qty, sort) VALUES (?,?,?,?)');
         $up = $d->prepare('UPDATE donation SET product = ?, qty = ?, updated_by = ?, updated_at = now() WHERE id = ? AND batch_id = ?');
@@ -574,7 +586,7 @@ function rcpt_pick_items(array $post): array {
 /** 在批次鎖內把 rcpt_pick_items() 的結果換成 [['product','qty'], ...]：
  *  勾選的 ID 必須是這一批的進貨明細，品名取它的收據品名；品名與單位一律用配號同一套檢核（rcpt_match_item），
  *  而且要對回同一個進貨明細（避免名稱撞到別的品項而印錯單位）。另加的一項沿用名稱比對。 */
-function rcpt_pick_resolve(PDO $d, int $batchId, array $raw): array {
+function rcpt_pick_resolve(PDO $d, int $batchId, array $raw, bool $needQty = true): array {   // $needQty=false：整批套用「保留原本數量」只核品名，不核也不回傳數量（大沈 45e271e 審查）
     $byId = [];
     foreach (rcpt_batch_items($d, $batchId) as $it) $byId[(int)$it['id']] = $it;
     $map = rcpt_item_map(array_values($byId));
@@ -592,6 +604,7 @@ function rcpt_pick_resolve(PDO $d, int $batchId, array $raw): array {
             if (trim((string)(rcpt_match_item($map, $p)['unit'] ?? '')) === '')
                 throw new RuntimeException("品名「{$p}」不在這一批的進貨明細（或沒有單位），收據印不出來；請勾選上面的進貨明細，或在「編輯批次資料」把這個名稱填到收據品名。");
         }
+        if (!$needQty) { $out[] = ['product' => $p, 'qty' => null]; continue; }
         if ($r['qty'] === '') throw new RuntimeException("「{$p}」有勾選但沒填數量");
         $out[] = ['product' => $p, 'qty' => rcpt_qty($r['qty'])];
     }

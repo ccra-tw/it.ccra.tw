@@ -143,6 +143,17 @@ if (($argv[2] ?? '') === 'db') {
     $snap = $state();
     ok(throws(fn() => rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '2']], 't@x', $old)) && $state() === $snap, '等量互換（加一列、作廢一列）：拒絕、什麼都沒改');
     ok(rcpt_bulk_items($d, $k, null, [['item' => $box, 'qty' => '2']], 't@x', $sig())['rows'] === 3, '重新整理拿到新簽章：套用 3 列');
+    // 12/16 靖妍：保留各列原本數量，只換品名
+    $d->exec("UPDATE donation SET qty = 5 WHERE batch_id = $k AND row_no = 4");
+    $d->exec("DELETE FROM donation_item WHERE donation_id IN (SELECT id FROM donation WHERE batch_id = $k)");
+    $r = rcpt_bulk_items($d, $k, [$rid(4), $rid(5)], [['item' => $kit, 'qty' => '']], 't@x', null, true);   // 大沈 45e271e：保留模式數量留空也能換名
+    ok($r['rows'] === 2 && str_contains($state(), '4:2026愛無限救助民生包×5[]') && str_contains($state(), '5:2026愛無限救助民生包×2[]'), '保留原本數量：只換品名、數量 5／2 不變');
+    ok(str_contains((string)$d->query("SELECT detail FROM audit WHERE batch_id = $k AND action = 'bulk_items' ORDER BY id DESC LIMIT 1")->fetchColumn(), '數量不動'), '保留數量：稽核寫明數量不動');
+    $snap = $state();
+    ok(throws(fn() => rcpt_bulk_items($d, $k, [$rid(4)], $two, 't@x', null, true)) && $state() === $snap, '保留數量勾兩個品項：擋下');
+    $d->prepare("INSERT INTO donation_item (donation_id, product, qty) VALUES (?, '甲項', 1), (?, '乙項', 2)")->execute([$rid(5), $rid(5)]);
+    $snap = $state();
+    ok(throws(fn() => rcpt_bulk_items($d, $k, [$rid(4), $rid(5)], [['item' => $box, 'qty' => '1']], 't@x', null, true)) && $state() === $snap, '保留數量碰到多品項列：整個拒絕、什麼都沒改');
     $d->prepare("INSERT INTO batch (source, track, po_no, in_date, created_by) VALUES ('ibon','物','T009','2026-09-20','t@x')")->execute();
     $w = (int)$d->lastInsertId();
     $d->prepare("INSERT INTO batch_item (batch_id, name, unit) VALUES (?, '物品', '件')")->execute([$w]);
