@@ -13,12 +13,21 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
   //  ・其他（網路錯誤、5xx、404、HTML、缺 email）→ 「暫時無法確認登入狀態，點此重試」，點了重查身分，不叫人重新登入
   // 按重試時焦點在重試鍵上（鍵盤或滑鼠），按鈕會被重建；結果出來後把焦點交給新的重試鍵或身分連結（大沈 12/17 建議）
   var refocus = false;
+  // 回應到的時候，使用者若已用 Tab 移到別處就不搶焦點（大沈 12/17 二審）；
+  // 焦點仍在重試鍵上，或因按鈕 disabled 掉回 BODY，才交給新的控制項
+  function takeFocus() {
+    if (!refocus) return false;
+    refocus = false;
+    var ae = document.activeElement;
+    return !ae || ae === document.body || (ae.classList && ae.classList.contains('me-unknown'));
+  }
   function clearNotice() {
     var n = wrap.querySelectorAll('.me-expired, .me-unknown');
     for (var i = 0; i < n.length; i++) n[i].remove();
   }
   function notice(kind) {
     if (wrap.querySelector('a.me:not(.me-expired)')) return;   // 已顯示身分就不動
+    var focusIt = takeFocus();
     clearNotice();
     var ph = wrap.querySelector('.me'); if (ph) ph.remove();   // 頁面預設的占位文字（如「僅限協會 M365 帳號」）換成提示
     var el;
@@ -37,11 +46,12 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
     }
     el.setAttribute('aria-label', el.textContent);
     wrap.appendChild(el);
-    if (refocus) { refocus = false; el.focus(); }
+    if (focusIt) el.focus();
   }
   function show(j) {
     var email = (j && j.email) || '', name = ((j && j.name) || email.split('@')[0] || '').replace(/^\d{3}-/, '');
     if (!email) { notice('unknown'); return; }
+    var focusIt = takeFocus();
     clearNotice();
     var old = wrap.querySelector('.me'); if (old) old.remove();
     var a = document.createElement('a');
@@ -62,7 +72,7 @@ var IT_STAFF = ['black@ccra.org.tw', 'orionlin@cceaccra.onmicrosoft.com', 'irene
       wrap.appendChild(o); a.style.marginLeft = '8px';
     }
     wrap.appendChild(a);
-    if (refocus) { refocus = false; a.focus(); }
+    if (focusIt) a.focus();
   }
   function check() {
     fetch('/cdn-cgi/access/get-identity', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
