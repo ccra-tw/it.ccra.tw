@@ -143,6 +143,28 @@ $o = sec_osdb([
 ok(array_column($o['os'], 'host') === ['CCEAW2012', 'Wang40'], 'OS 依風險再依主機：' . implode(',', array_column($o['os'], 'host')));
 ok(array_column($o['db'], 'host') === ['CCEAW2012', 'Nymphas', 'HQ', 'A'], 'DB 高→中→低→未標：' . implode(',', array_column($o['db'], 'host')));
 ok(sec_osdb([]) === ['os' => [], 'db' => []], '空清單');
+// 大沈 12/16 第八次複審：中英文、大小寫、整詞邊界
+ok(sec_ticket_kinds('SQL injection 網站程式修補') === [], 'SQL injection 不算資料庫');
+ok(sec_ticket_kinds('sql Injection 掃描') === [], '小寫 sql injection 不算資料庫');
+ok(sec_ticket_kinds('SQLi 掃描結果') === [], 'SQLi 不算資料庫');
+ok(sec_ticket_kinds('SQL注入（無空白）') === [], 'SQL注入無空白也不算');
+ok(sec_ticket_kinds('ubuntu 安全更新') === ['os'], '小寫 ubuntu 算作業系統');
+ok(sec_ticket_kinds('UBUNTU 22.04') === ['os'], '大寫 UBUNTU');
+ok(sec_ticket_kinds('windows server 更新') === ['os'], '小寫 windows');
+ok(sec_ticket_kinds('Linux 主機核心更新') === ['os'], 'Linux');
+ok(sec_ticket_kinds('ssh 密碼登入') === ['os'], '小寫 ssh');
+ok(sec_ticket_kinds('mssql 版本過舊') === ['db'], 'mssql');
+ok(sec_ticket_kinds('mysql 帳號') === ['db'], '小寫 mysql');
+ok(sec_ticket_kinds('PostgreSQL 18 升級') === ['db'], 'PostgreSQL 不被 SQL 注入排除');
+ok(sec_ticket_kinds('MariaDB root 遠端登入') === ['db'], 'MariaDB');
+ok(sec_ticket_kinds('sql server 2016') === ['db'], '小寫 sql server');
+ok(sec_ticket_kinds('NLAB 專案') === [], 'NLAB 不是 NLA');
+ok(sec_ticket_kinds('DSMX 報表') === [], 'DSMX 不是 DSM');
+ok(sec_ticket_kinds('Windowsill 文件') === [], 'Windowsill 不是 Windows');
+ok(sec_ticket_kinds('MySQLx 工具') === [], 'MySQLx 不是 MySQL');
+ok(sec_ticket_kinds('NoSQL 評估') === [], 'NoSQL 不算');
+ok(sec_ticket_kinds('visa 啟用') === [], 'visa 啟用 不是 sa 啟用');
+ok(sec_ticket_kinds('Wang40：Windows Server 2003 與 SQL 2000') === ['os', 'db'], '兩類同時');
 ok(sec_short_title('【資安】🔴 Kuo56：Windows Server 2003', 'Kuo56') === 'Windows Server 2003', '去標籤與主機名');
 ok(sec_short_title('【暫緩】【資安】🟡 CCEAW2012、May41：本機密碼原則', 'CCEAW2012') === 'CCEAW2012、May41：本機密碼原則', '冒號前不是單一主機名就保留');
 ok(sec_short_title('資料庫加密分層規劃：逐台現況與做法', '其他／跨主機') === '資料庫加密分層規劃：逐台現況與做法', '沒有主機前綴的標題不可被截掉');

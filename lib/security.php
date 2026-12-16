@@ -89,8 +89,10 @@ function sec_tickets_by_host(array $items): array {
 
 // 作業系統／資料庫問題另外標示（熊哥 12/16「作業系統、資料庫等問題另外標示出來」）。
 // 依票標題判斷，一張票可同時屬兩類（如「Windows Server 2012 R2 與 SQL 2012」）；「SQL 注入」是網站問題，不算資料庫。
-const SEC_OS_RE = '/Windows|Ubuntu|作業系統|DSM|SMBv1|遠端桌面|NLA|本機密碼原則|密碼原則為空|密碼最短長度|本機管理員|防毒|Defender|SSH|ufw|fail2ban/u';
-const SEC_DB_RE = '/SQL(?!\s*注入)|資料庫|MariaDB|MySQL|PostgreSQL|sysadmin|(?<![A-Za-z])sa 啟用/u';
+// 英文詞不分大小寫且要整詞（前後不接英數字），中文詞直接比對。
+const SEC_OS_RE = '/(?<![A-Za-z0-9])(?:Windows|Ubuntu|Debian|CentOS|Linux|DSM|SMBv1|NLA|SSH|ufw|fail2ban|Defender)(?![A-Za-z0-9])|作業系統|遠端桌面|本機密碼原則|密碼原則為空|密碼最短長度|本機管理員|防毒/iu';
+// 「SQL 注入／SQL injection／SQLi」是網站程式問題，不算資料庫。
+const SEC_DB_RE = '/(?<![A-Za-z0-9])(?:MSSQL|MySQL|MariaDB|PostgreSQL|SQLite|sysadmin)(?![A-Za-z0-9])|(?<![A-Za-z0-9])SQL(?![A-Za-z0-9])(?!\s*(?:注入|injection))|資料庫|(?<![A-Za-z0-9])sa 啟用/iu';
 function sec_ticket_kinds(string $title): array {
     $k = [];
     if (preg_match(SEC_OS_RE, $title)) $k[] = 'os';
