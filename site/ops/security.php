@@ -21,6 +21,8 @@ $probs = sec_zbx_problems($zc);
 $groups = sec_tickets_by_host(is_array($tk['items'] ?? null) ? $tk['items'] : []);
 $key = sec_key_issues(is_array($tk['items'] ?? null) ? $tk['items'] : [], $probs, is_array($bk['items'] ?? null) ? $bk['items'] : [], $now);
 $keyN = count($key['tickets']) + count($key['zbx']) + count($key['backups']);
+$cfT = sec_cf_total($cf);
+$tkN = sec_ticket_count($tk);
 
 function stamp(array $st): string {
     $t = '資料時間 ' . tw($st['at']);
@@ -71,7 +73,8 @@ table.t th{color:var(--muted);font-weight:700}
 
   <div class="box keybox" id="key">
     <div class="sec"><h2>🚨 重點問題</h2><small>高風險資安票 <?= count($key['tickets']) ?> 張<?= $key['zbx'] ? '、嚴重設備告警 ' . count($key['zbx']) . ' 件' : '' ?><?= $key['backups'] ? '、逾時備份 ' . count($key['backups']) . ' 項' : '' ?></small><?= stamp($tkSt) ?></div>
-    <?php if (!$keyN): ?><p<?= $tkSt['ok'] ? '' : ' class="stale"' ?>><?= $tkSt['ok'] ? '目前沒有高風險項目。' : '資安票資料未更新，無法判斷，請看下方各段。' ?></p><?php endif; ?>
+    <?php if (!$tkSt['ok'] || !$zSt['ok'] || !$bkSt['ok']): ?><p class="stale">部分來源不是最新（看各段的資料時間），以下以各來源上次成功的結果列出，可能有遺漏。</p><?php endif; ?>
+    <?php if (!$keyN): ?><p<?= ($tkSt['ok'] && $zSt['ok'] && $bkSt['ok']) ? '' : ' class="stale"' ?>><?= ($tkSt['ok'] && $zSt['ok'] && $bkSt['ok']) ? '目前沒有高風險項目。' : '上次成功的結果沒有高風險項目；目前狀態未知。' ?></p><?php endif; ?>
     <?php foreach ($key['zbx'] as $p): ?>
       <div class="ki"><h3><span class="hn"><?= h($p['host']) ?></span>　設備告警（<?= h(zbx_sev_label($p['sev'])) ?>）</h3>
         <dl><dt>狀況</dt><dd><?= h($p['name']) ?>（<?= h(tw($p['clock'])) ?> 起）</dd></dl></div>
@@ -92,9 +95,9 @@ table.t th{color:var(--muted);font-weight:700}
   </div>
 
   <div class="box" id="zbx">
-    <div class="sec"><h2>🖥️ 設備未解除告警</h2><?= stamp($zSt) ?></div>
+    <div class="sec"><h2>🖥️ 設備未解除告警</h2><?= stamp($zSt) ?><small>涵蓋 Zabbix 監控的 <?= $zc ? count($zc['hosts']) : '?' ?> 台設備，警告以上</small></div>
     <?php if (!$zc): ?><p class="stale">讀不到設備監控資料，請到 <a href="https://mon.ccra.tw/" target="_blank" rel="noopener">Zabbix</a> 查看。</p>
-    <?php elseif (!$probs): ?><p>目前沒有警告以上的告警。</p>
+    <?php elseif (!$probs): ?><p<?= $zSt['ok'] ? '' : ' class="stale"' ?>><?= $zSt['ok'] ? '目前沒有警告以上的告警。' : '上次成功的結果（' . h(tw($zSt['at'])) . '）沒有警告以上的告警；目前狀態未知。' ?></p>
     <?php else: ?>
       <table class="t"><tr><th>等級</th><th>主機</th><th>告警</th><th>開始</th></tr>
       <?php foreach ($probs as $p): ?>
@@ -105,9 +108,10 @@ table.t th{color:var(--muted);font-weight:700}
 
   <div class="box" id="cf">
     <div class="sec"><h2>🛡️ Cloudflare 近 24 小時擋下</h2><?= stamp($cfSt) ?></div>
-    <?php if (!is_array($cf['zones'] ?? null)): ?><p class="stale">尚無資料。</p>
+    <?php if (!is_array($cf['zones'] ?? null)): ?><p class="stale">未知：沒有收集資料。</p>
     <?php else: ?>
-      <p><span class="big"><?= number_format((int)($cf['total'] ?? 0)) ?></span> 次<?= !empty($cf['partial']) ? '　<span class="stale">部分網域查詢失敗，總數偏少</span>' : '' ?></p>
+      <p><span class="big"><?= h($cfT['num']) ?></span><?= $cfT['num'] === '未知' ? '' : ' 次' ?><?= $cfT['note'] ? '　<span class="stale">' . h($cfT['note']) . '</span>' : '' ?><?= $cfSt['ok'] ? '' : '　<span class="stale">（上次成功的結果）</span>' ?></p>
+      <p class="meta">涵蓋 <?= $cfT['ok_zones'] ?> 個網域<?= $cfT['bad_zones'] ? '（另 ' . $cfT['bad_zones'] . ' 個查詢失敗）' : '' ?>；規則排名取自防火牆事件抽樣，每區最多 1000 筆。</p>
       <table class="t"><tr><th>網域</th><th class="num">擋下</th><th>主要規則（抽樣）</th></tr>
       <?php foreach ($cf['zones'] as $z): if (!is_array($z)) continue; ?>
         <tr><td><?= h($z['name'] ?? '?') ?></td>
@@ -121,8 +125,9 @@ table.t th{color:var(--muted);font-weight:700}
   </div>
 
   <div class="box" id="tickets">
-    <div class="sec"><h2>📋 各主機未結資安問題</h2><?= stamp($tkSt) ?><small>共 <?= (int)($tk['count'] ?? 0) ?> 張（Planner 資訊部共同事務）</small></div>
-    <?php if (!$groups): ?><p<?= $tkSt['ok'] ? '' : ' class="stale"' ?>><?= $tkSt['ok'] ? '目前沒有未結的資安票。' : '尚無資料。' ?></p><?php endif; ?>
+    <div class="sec"><h2>📋 各主機未結資安問題</h2><?= stamp($tkSt) ?><small><?= $tkN === null ? '張數未知' : '共 ' . $tkN . ' 張' . ($tkSt['ok'] ? '' : '（上次成功的結果）') ?>（涵蓋 Planner 資訊部共同事務的未完成資安票）</small></div>
+    <?php if ($tkN === null): ?><p class="stale">未知：沒有收集資料。</p>
+    <?php elseif (!$groups): ?><p<?= $tkSt['ok'] ? '' : ' class="stale"' ?>><?= $tkSt['ok'] ? '目前沒有未結的資安票。' : '上次成功的結果沒有未結資安票；目前狀態未知。' ?></p><?php endif; ?>
     <?php foreach ($groups as $host => $items): ?>
       <div class="hostg"><h3><?= h($host) ?>　<span class="meta"><?= count($items) ?> 張</span></h3>
       <?php foreach ($items as $t): ?>
@@ -135,7 +140,7 @@ table.t th{color:var(--muted);font-weight:700}
 
   <div class="box" id="backups">
     <div class="sec"><h2>💾 備份最後成功時間</h2><?= stamp($bkSt) ?></div>
-    <?php if (!is_array($bk['items'] ?? null) || !$bk['items']): ?><p class="stale">尚無資料。</p>
+    <?php if (!is_array($bk['items'] ?? null) || !$bk['items']): ?><p class="stale">未知：沒有收集資料。</p>
     <?php else: ?>
       <table class="t"><tr><th>備份</th><th class="num">最後成功</th></tr>
       <?php foreach ($bk['items'] as $b): if (!is_array($b)) continue; $late = sec_backup_late($b, $now); ?>

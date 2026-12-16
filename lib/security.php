@@ -23,9 +23,35 @@ function sec_section_state($sec, int $now, int $staleSec = SEC_STALE_SEC): array
         return ['ok' => false, 'at' => $sec['at'], 'note' => '最近一次收集失敗，顯示的是上次成功的資料'];
     }
     if ($now - $sec['at'] > $staleSec) {
-        return ['ok' => false, 'at' => $sec['at'], 'note' => '超過 ' . intdiv($staleSec, 3600 ?: 1) . ' 小時沒有更新'];
+        return ['ok' => false, 'at' => $sec['at'], 'note' => '超過 ' . sec_dur($staleSec) . '沒有更新，以下是上次成功的結果，目前狀態未知'];
     }
     return ['ok' => true, 'at' => $sec['at'], 'note' => ''];
+}
+
+// 門檻文字：未滿一小時用分鐘（大沈 12/16：15 分鐘門檻曾顯示成「0 小時」）
+function sec_dur(int $sec): string {
+    return $sec < 3600 ? intdiv($sec, 60) . ' 分鐘' : rtrim(rtrim(number_format($sec / 3600, 1), '0'), '.') . ' 小時';
+}
+
+// Cloudflare 總數怎麼顯示（大沈 v0 定版：缺來源顯示未知、部分成功明示、完整查詢確定無資料才顯示 0）
+// 回傳 ['num'=>string, 'note'=>string, 'ok_zones'=>int, 'bad_zones'=>int]
+function sec_cf_total($cf): array {
+    $zones = is_array($cf['zones'] ?? null) ? $cf['zones'] : null;
+    if ($zones === null) return ['num' => '未知', 'note' => '沒有收集資料', 'ok_zones' => 0, 'bad_zones' => 0];
+    $ok = 0; $bad = 0; $sum = 0;
+    foreach ($zones as $z) {
+        if (!is_array($z)) { $bad++; continue; }
+        if (isset($z['err']) || !is_int($z['blocked'] ?? null)) { $bad++; continue; }
+        $ok++; $sum += $z['blocked'];
+    }
+    if ($ok === 0) return ['num' => '未知', 'note' => '所有網域都查詢失敗', 'ok_zones' => 0, 'bad_zones' => $bad];
+    if ($bad > 0) return ['num' => '至少 ' . number_format($sum), 'note' => "{$bad} 個網域查詢失敗，總數不完整", 'ok_zones' => $ok, 'bad_zones' => $bad];
+    return ['num' => number_format($sum), 'note' => '', 'ok_zones' => $ok, 'bad_zones' => 0];
+}
+
+// 資安票張數：沒有有效計數就是未知，不顯示 0
+function sec_ticket_count($tk): ?int {
+    return (is_array($tk) && is_int($tk['count'] ?? null) && is_array($tk['items'] ?? null)) ? $tk['count'] : null;
 }
 
 // Zabbix 未解除告警（警告以上，severity >= 2），依嚴重度、時間排序

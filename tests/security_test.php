@@ -55,6 +55,18 @@ ok(array_column($k['tickets'], 'title') === ['c', 'a'], '重點票只取高風�
 ok(count($k['zbx']) === 1 && $k['zbx'][0]['host'] === 'y', '只取嚴重以上告警');
 ok(count($k['backups']) === 1 && $k['backups'][0]['name'] === '舊', '只取逾時備份');
 
+// 大沈 12/16 審查：缺來源不可顯示 0
+ok(sec_cf_total(null)['num'] === '未知', 'Cloudflare 沒有資料顯示未知');
+ok(sec_cf_total(['zones' => [['name' => 'a', 'err' => 'x']]])['num'] === '未知', '只有失敗網域顯示未知');
+$c = sec_cf_total(['zones' => [['name' => 'a', 'blocked' => 5], ['name' => 'b', 'err' => 'x']]]);
+ok($c['num'] === '至少 5' && $c['bad_zones'] === 1, '部分失敗顯示至少 N：' . $c['num']);
+ok(sec_cf_total(['zones' => [['name' => 'a', 'blocked' => 0], ['name' => 'b', 'blocked' => 0]]])['num'] === '0', '完整查詢都是 0 才顯示 0');
+ok(sec_cf_total(['zones' => [['name' => 'a', 'blocked' => '7']]])['num'] === '未知', 'blocked 型別錯誤當失敗');
+ok(sec_ticket_count(null) === null && sec_ticket_count(['ok' => false, 'err' => 'x']) === null, '沒有計數時張數未知');
+ok(sec_ticket_count(['count' => 0, 'items' => []]) === 0, '完整查詢 0 張才是 0');
+ok(str_contains(sec_section_state(['ok' => true, 'at' => $now - 20 * 60], $now, SEC_ZBX_STALE_SEC)['note'], '15 分鐘'), '15 分鐘門檻用分鐘顯示');
+ok(sec_dur(7200) === '2 小時' && sec_dur(5400) === '1.5 小時', '小時門檻文字');
+
 // sec_read：壞檔回空陣列
 $f = tempnam(sys_get_temp_dir(), 'sec');
 file_put_contents($f, '{bad');
