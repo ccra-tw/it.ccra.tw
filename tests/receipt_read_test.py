@@ -53,6 +53,21 @@ ws.append(['己測試', '臺北市中正區測試路6號', 1, '愛心餐盒（�
 p4 = os.path.join(d, 'noship.xlsx'); wb.save(p4)
 r = run(p4)
 ok([x['product'] for x in r['rows']] == ['愛心餐盒', '愛心餐盒', '愛心餐盒（大）'], '品項附註「(購買者本人不會收到商品)」刪掉（半形／全形／前有空白），其他括號不動')
+# ④ DLC 名單（12/17）：無收件人欄、縣市與郵遞區號獨立、另有「愛心勸募義工姓名」
+wb = Workbook(); ws = wb.active; ws.title = '2026愛無限1919格式'
+ws.append(['收據編號', '編號', '捐贈抬頭', '捐贈人電話', '捐贈品項', '數量', '郵遞區號', '地址縣市', '地址', '愛心勸募義工姓名'])
+ws.append(['R1', '1', '庚測試公司', '02-0000', '愛心箱', 2, '600', '嘉義市', '西區測試街1號', '辛義工'])
+ws.append(['R2', '2', '壬測試', '', '愛心箱', 1, '100', '台北市', '臺北市中正區測試路7號', '辛義工'])
+p5 = os.path.join(d, 'dlc.xlsx'); wb.save(p5)
+r = run(p5)
+ok(r['mapping'].get('name') == '捐贈抬頭', 'DLC：收件人取「捐贈抬頭」，不取「愛心勸募義工姓名」')
+ok(r['rows'][0]['name'] == '庚測試公司' and r['rows'][0]['mobile'] == '02-0000' and r['rows'][0]['raw_zip'] == '600', 'DLC：讀到捐贈人電話與郵遞區號')
+ok(r['rows'][0]['raw_addr'] == '嘉義市西區測試街1號', 'DLC：地址沒有縣市時補上「地址縣市」')
+ok(r['rows'][1]['raw_addr'] == '臺北市中正區測試路7號', 'DLC：地址已有縣市（臺／台寫法不同）不重複補')
+wb = Workbook(); ws = wb.active; ws.append(['地址', '數量', '業務姓名']); ws.append(['臺北市測試路8號', 1, '癸業務'])
+p6 = os.path.join(d, 'noname.xlsx'); wb.save(p6)
+r = run(p6)
+ok('name' in r['missing'], '只有經手人「姓名」欄時不當成收件人，列為缺欄')
 # ③ 對不到必要欄位
 wb = Workbook(); ws = wb.active; ws.append(['甲', '乙']); ws.append(['1', '2'])
 p3 = os.path.join(d, 'bad.xlsx'); wb.save(p3)

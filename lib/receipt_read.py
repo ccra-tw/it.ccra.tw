@@ -18,10 +18,11 @@ from openpyxl import load_workbook
 FIELDS = [  # (系統欄位, 認得的欄名依優先順序)
     ('receipt_no', ['收據編號', '收據號碼']),
     ('order_no', ['訂單編號', '平台訂單編號', '系統訂單編號']),
-    ('name', ['收件人姓名', '收件人', '訂購人']),
-    ('mobile', ['收件人聯絡手機', '收件人行動電話', '手機', '電話']),
+    ('name', ['收件人姓名', '收件人', '訂購人', '捐贈抬頭', '捐贈人']),   # 12/17 DLC 名單沒有收件人欄，用「捐贈抬頭」
+    ('mobile', ['收件人聯絡手機', '收件人行動電話', '手機', '電話', '捐贈人電話']),
     ('phone', ['收件人聯絡電話', '收件人電話']),
-    ('raw_zip', ['收件人郵遞區號', '送貨郵遞區號']),
+    ('raw_zip', ['收件人郵遞區號', '送貨郵遞區號', '郵遞區號']),   # 12/17 DLC：郵遞區號獨立一欄
+    ('raw_city', ['地址縣市', '縣市']),                              # 12/17 DLC：縣市獨立一欄，地址從區開始
     ('raw_addr', ['收件人地址', '地址', '送貨地點']),
     ('product', ['商品名稱', '產品名稱', '商品', '品名', '捐贈品項', '品項']),   # 12/08 業務單位：企業團體名單的品項欄標題是「捐贈品項」
     ('qty', ['數量', '訂單數量']),
@@ -32,6 +33,7 @@ FIELDS = [  # (系統欄位, 認得的欄名依優先順序)
 ]
 REQUIRED = ['name', 'raw_addr', 'qty']
 FALLBACK = {'name': '姓名', 'raw_addr': '地址', 'qty': '數量'}  # 欄名對不到時的關鍵字
+FALLBACK_SKIP = ('義工', '勸募', '經手', '業務')  # 這些欄的「姓名」是經手人不是收件人
 
 
 # 12/08 業務單位：匯入時品項欄裡平台附註「(購買者本人不會收到商品)」自動刪掉（全形、半形括號、括號內外空白都處理）
@@ -61,7 +63,8 @@ def map_header(cells):
                 break
     for key, kw in FALLBACK.items():
         if key not in mapping:
-            hit = [c for c in cols if kw in c]
+            # 12/17 DLC：「愛心勸募義工姓名」含「姓名」，會被當成收件人 → 義工／勸募欄不當後備
+            hit = [c for c in cols if kw in c and not any(x in c for x in FALLBACK_SKIP)]
             if hit:
                 mapping[key] = hit[0]
     return cols, mapping
@@ -118,9 +121,13 @@ def main():
         get = lambda k: norm(r[idx[k]]) if k in idx and idx[k] < len(r) else ''
         if not get('name') and not get('raw_addr'):
             continue
+        raw_addr = get('raw_addr')
+        city = get('raw_city')
+        if city and raw_addr and not raw_addr.replace('臺', '台').startswith(city.replace('臺', '台')[:2]):
+            raw_addr = city + raw_addr   # 12/17 DLC：縣市在獨立欄，補回地址前面，地址整理才判得出縣市
         rows.append({
             'src_row': hr + n, 'receipt_no': get('receipt_no'), 'order_no': get('order_no'), 'name': get('name'),
-            'mobile': get('mobile'), 'phone': get('phone'), 'raw_zip': get('raw_zip'), 'raw_addr': get('raw_addr'),
+            'mobile': get('mobile'), 'phone': get('phone'), 'raw_zip': get('raw_zip'), 'raw_addr': raw_addr,
             'product': clean_product(get('product')), 'qty': to_int(r[idx['qty']]) if 'qty' in idx and idx['qty'] < len(r) else None,
             'zip': get('zip'), 'city': get('city'), 'address': get('address'),
             'send': to_send(r[idx['send']]) if 'send' in idx and idx['send'] < len(r) else None,
