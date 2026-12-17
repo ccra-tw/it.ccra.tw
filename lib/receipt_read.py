@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """物資捐贈收據系統：讀「地址整理」後的名單 xlsx，輸出 JSON 給 PHP 匯入（GitHub #21）。
 
-用法：python3 receipt_read.py <檔案.xlsx> [工作表名]
+用法：python3 receipt_read.py <檔案.xlsx> [工作表名] [--prep-city]
+  --prep-city：有獨立縣市欄時，把縣市補進該檔的地址欄後存回（給地址整理用的暫存工作檔），只印 {"sheet","prepped"}
 輸出（stdout，UTF-8 JSON）：
   {"sheets":[...], "sheet":"全部訂單", "header_row":1, "columns":[原欄名...],
    "mapping":{"name":"收件人", ...}, "missing":[對不到的必要欄], "rows":[{...}, ...]}
@@ -33,7 +34,8 @@ FIELDS = [  # (系統欄位, 認得的欄名依優先順序)
 ]
 REQUIRED = ['name', 'raw_addr', 'qty']
 FALLBACK = {'name': '姓名', 'raw_addr': '地址', 'qty': '數量'}  # 欄名對不到時的關鍵字
-FALLBACK_SKIP = ('義工', '勸募', '經手', '業務')  # 這些欄的「姓名」是經手人不是收件人
+NAME_PREFER = ('捐贈', '收件')               # 姓名後備：優先取捐贈人／收件人的姓名欄
+NAME_SKIP = ('義工', '勸募', '經手', '業務')    # 姓名後備：這些是經手人，不是收件人
 
 
 # 12/08 業務單位：匯入時品項欄裡平台附註「(購買者本人不會收到商品)」自動刪掉（全形、半形括號、括號內外空白都處理）
@@ -63,11 +65,53 @@ def map_header(cells):
                 break
     for key, kw in FALLBACK.items():
         if key not in mapping:
-            # 12/17 DLC：「愛心勸募義工姓名」含「姓名」，會被當成收件人 → 義工／勸募欄不當後備
-            hit = [c for c in cols if kw in c and not any(x in c for x in FALLBACK_SKIP)]
+            hit = [c for c in cols if kw in c]
+            if key == 'name':
+                # 12/17 DLC（大沈複審）：只對姓名後備處理經手人角色。
+                # 先取標題有「捐贈」或「收件」的姓名欄（例：「義工捐贈人姓名」仍是捐贈人），
+                # 沒有才取其餘、但排除經手人欄（例：「愛心勸募義工姓名」）。
+                donor = [c for c in hit if any(x in c for x in NAME_PREFER)]
+                hit = donor or [c for c in hit if not any(x in c for x in NAME_SKIP)]
             if hit:
                 mapping[key] = hit[0]
     return cols, mapping
+
+
+# 縣市全名（台／臺統一成「台」比對）
+CITIES = ['台北市', '新北市', '桃園市', '台中市', '台南市', '高雄市', '基隆市', '新竹市', '嘉義市',
+          '新竹縣', '苗栗縣', '彰化縣', '南投縣', '雲林縣', '嘉義縣', '屏東縣', '宜蘭縣', '花蓮縣',
+          '台東縣', '澎湖縣', '金門縣', '連江縣']
+CITY_NOTE = '地址縣市待確認'
+
+
+def _t(s):
+    return (s or '').replace('臺', '台')
+
+
+def full_city(v):
+    """縣市欄的值 → 縣市全名；只認全名與去掉「市／縣」的簡稱（且只對到一個），其餘回空字串。"""
+    v = _t(v).strip()
+    if v in CITIES:
+        return v
+    hits = [c for c in CITIES if c[:-1] == v]
+    return hits[0] if len(hits) == 1 else ''
+
+
+def merge_city(city_col, addr):
+    """回傳 (地址, 待確認說明)。地址已有縣市全名就不動；與縣市欄不一致或縣市欄認不得時標待確認。"""
+    if not city_col or not addr:
+        return addr, ''
+    c = full_city(city_col)
+    head = next((x for x in CITIES if _t(addr).startswith(x)), '')
+    if head:
+        if c and head != c:
+            return addr, f'{CITY_NOTE}（縣市欄「{city_col}」與地址開頭不同）'
+        return addr, ''
+    if not c:
+        return addr, f'{CITY_NOTE}（縣市欄「{city_col}」無法辨識）'
+    if _t(addr).startswith(c[:-1]):   # 地址寫簡稱（例「新北板橋區…」）：已有縣市，不重複補
+        return addr, ''
+    return c + addr, ''
 
 
 def pick_header(ws):
@@ -96,9 +140,32 @@ def to_int(v):
         return None
 
 
+def prep_city(path, sheet, hr, cols, mapping):
+    """12/17 DLC：未整理的檔要先交地址整理工具，而工具只讀「地址」欄。
+    有獨立縣市欄時，把縣市補進工作檔的地址欄（就地改寫上傳的暫存工作檔，不動使用者原檔），
+    工具才判得出同名區（西區、東區、南區…）是哪個縣市。回傳改了幾格。"""
+    if 'raw_city' not in mapping or 'raw_addr' not in mapping:
+        return 0
+    wb = load_workbook(path)
+    ws = wb[sheet]
+    ci, ai = cols.index(mapping['raw_city']) + 1, cols.index(mapping['raw_addr']) + 1
+    n = 0
+    for r in range(hr + 1, ws.max_row + 1):
+        a, c = norm(ws.cell(r, ai).value), norm(ws.cell(r, ci).value)
+        m, _ = merge_city(c, a)
+        if m != a:
+            ws.cell(r, ai).value = m
+            n += 1
+    if n:
+        wb.save(path)
+    return n
+
+
 def main():
     path = sys.argv[1]
-    want = sys.argv[2] if len(sys.argv) > 2 else ''
+    prep = '--prep-city' in sys.argv[2:]
+    args = [x for x in sys.argv[2:] if x != '--prep-city']
+    want = args[0] if args else ''
     wb = load_workbook(path, read_only=True, data_only=True)
     sheets = wb.sheetnames
     order = [want] if want in sheets else (['全部訂單'] if '全部訂單' in sheets else []) + [s for s in sheets if s != '全部訂單']
@@ -115,23 +182,26 @@ def main():
                           'missing': [k for k in REQUIRED if k not in (mapping or {})], 'rows': []}, ensure_ascii=False))
         return
     s, hr, cols, mapping = chosen
+    if prep:   # 只改寫工作檔、不輸出資料列（PHP 接著交地址整理，再讀整理後的報表）
+        wb.close()
+        print(json.dumps({'sheet': s, 'prepped': prep_city(path, s, hr, cols, mapping)}, ensure_ascii=False))
+        return
     idx = {k: cols.index(v) for k, v in mapping.items()}
     rows = []
     for n, r in enumerate(wb[s].iter_rows(min_row=hr + 1, values_only=True), start=1):
         get = lambda k: norm(r[idx[k]]) if k in idx and idx[k] < len(r) else ''
         if not get('name') and not get('raw_addr'):
             continue
-        raw_addr = get('raw_addr')
-        city = get('raw_city')
-        if city and raw_addr and not raw_addr.replace('臺', '台').startswith(city.replace('臺', '台')[:2]):
-            raw_addr = city + raw_addr   # 12/17 DLC：縣市在獨立欄，補回地址前面，地址整理才判得出縣市
+        # 12/17 DLC：縣市在獨立欄，補回地址前面，地址整理才判得出縣市；判不準的標待確認、不硬補
+        raw_addr, city_note = merge_city(get('raw_city'), get('raw_addr'))
+        note = '；'.join(x for x in (get('check_note'), city_note) if x)
         rows.append({
             'src_row': hr + n, 'receipt_no': get('receipt_no'), 'order_no': get('order_no'), 'name': get('name'),
             'mobile': get('mobile'), 'phone': get('phone'), 'raw_zip': get('raw_zip'), 'raw_addr': raw_addr,
             'product': clean_product(get('product')), 'qty': to_int(r[idx['qty']]) if 'qty' in idx and idx['qty'] < len(r) else None,
             'zip': get('zip'), 'city': get('city'), 'address': get('address'),
             'send': to_send(r[idx['send']]) if 'send' in idx and idx['send'] < len(r) else None,
-            'check_note': get('check_note'), 'dup_note': get('dup_note'),
+            'check_note': note, 'dup_note': get('dup_note'),
         })
     print(json.dumps({'sheets': sheets, 'sheet': s, 'header_row': hr, 'columns': cols, 'mapping': mapping,
                       'missing': [k for k in REQUIRED if k not in mapping], 'rows': rows}, ensure_ascii=False))

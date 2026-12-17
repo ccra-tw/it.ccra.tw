@@ -68,6 +68,39 @@ wb = Workbook(); ws = wb.active; ws.append(['地址', '數量', '業務姓名'])
 p6 = os.path.join(d, 'noname.xlsx'); wb.save(p6)
 r = run(p6)
 ok('name' in r['missing'], '只有經手人「姓名」欄時不當成收件人，列為缺欄')
+# ⑤ 大沈 12/17 複審回歸案例
+wb = Workbook(); ws = wb.active; ws.append(['收件人', '地址', '勸募物資數量']); ws.append(['子測試', '臺北市中正區測試路9號', 3])
+p7 = os.path.join(d, 'qtyfb.xlsx'); wb.save(p7)
+r = run(p7)
+ok(r['mapping'].get('qty') == '勸募物資數量' and r['rows'][0]['qty'] == 3, '數量後備不受經手人排除影響（「勸募物資數量」仍認得）')
+wb = Workbook(); ws = wb.active; ws.append(['義工捐贈人姓名', '地址', '數量']); ws.append(['丑測試', '臺北市中正區測試路10號', 1])
+p8 = os.path.join(d, 'volunteer_donor.xlsx'); wb.save(p8)
+r = run(p8)
+ok(r['mapping'].get('name') == '義工捐贈人姓名', '「義工捐贈人姓名」是捐贈人，仍當收件人')
+wb = Workbook(); ws = wb.active; ws.append(['愛心勸募義工姓名', '捐贈人姓名', '地址', '數量']); ws.append(['寅義工', '卯測試', '臺北市中正區測試路11號', 1])
+p9 = os.path.join(d, 'both.xlsx'); wb.save(p9)
+r = run(p9)
+ok(r['mapping'].get('name') == '捐贈人姓名', '同時有義工姓名與捐贈人姓名時取捐贈人')
+wb = Workbook(); ws = wb.active; ws.append(['收件人', '地址縣市', '地址', '數量'])
+for row in [['甲', '新北', '新北市板橋區測試路1號', 1], ['乙', '新北', '板橋區測試路1號', 1], ['丙', '新北市', '臺北市中正區測試路1號', 1],
+            ['丁', '臺中', '西區測試路1號', 1], ['戊', '新北市', '新北板橋區測試路1號', 1], ['己', '火星', '中區測試路1號', 1]]:
+    ws.append(row)
+p10 = os.path.join(d, 'city.xlsx'); wb.save(p10)
+r = run(p10); a = [(x['raw_addr'], x['check_note']) for x in r['rows']]
+ok(a[0] == ('新北市板橋區測試路1號', ''), '縣市欄簡稱＋地址已有全名：不動')
+ok(a[1] == ('新北市板橋區測試路1號', ''), '縣市欄簡稱「新北」補成全名「新北市」')
+ok(a[2][0] == '臺北市中正區測試路1號' and '待確認' in a[2][1], '縣市欄與地址縣市不一致：地址不動、標待確認')
+ok(a[3] == ('台中市西區測試路1號', ''), '簡稱「臺中」補成「台中市」')
+ok(a[4] == ('新北板橋區測試路1號', ''), '地址開頭是簡稱：不重複補')
+ok(a[5][0] == '中區測試路1號' and '無法辨識' in a[5][1], '縣市欄認不得：不補、標待確認')
+# ⑥ --prep-city：就地把縣市補進工作檔地址欄（給地址整理工具）
+import shutil
+from openpyxl import load_workbook
+p11 = os.path.join(d, 'prep.xlsx'); shutil.copy(p10, p11)
+out = json.loads(subprocess.run([sys.executable, os.path.join(LIB, 'receipt_read.py'), p11, '--prep-city'], capture_output=True, text=True, check=True).stdout)
+col = [c.value for c in load_workbook(p11).active['C']][1:]
+ok(out['prepped'] == 2 and col[1] == '新北市板橋區測試路1號' and col[3] == '台中市西區測試路1號' and col[2] == '臺北市中正區測試路1號' and col[5] == '中區測試路1號',
+   '--prep-city 只補能確定的兩格，不一致與認不得的不動')
 # ③ 對不到必要欄位
 wb = Workbook(); ws = wb.active; ws.append(['甲', '乙']); ws.append(['1', '2'])
 p3 = os.path.join(d, 'bad.xlsx'); wb.save(p3)

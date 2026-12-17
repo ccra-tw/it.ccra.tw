@@ -226,6 +226,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $j = $read($src);
                 $tidy = isset($j['mapping']['zip'], $j['mapping']['address']);
                 if (!$tidy) {           // 還沒整理過地址：跑捐款服務組的地址整理程式
+                    if (isset($j['mapping']['raw_city'])) {   // 12/17 DLC：縣市在獨立欄 → 先補進工作檔的地址欄，整理工具才判得出縣市
+                        $pp = json_decode((string)shell_exec('python3 ' . escapeshellarg('/var/www/it-lib/receipt_read.py') . ' ' . escapeshellarg($src) . ' ' . escapeshellarg((string)$j['sheet']) . ' --prep-city 2>/dev/null'), true);
+                        if (!is_array($pp) || !isset($pp['prepped'])) throw new RuntimeException('讀不到這個 Excel 的縣市欄（檔案可能損壞）');
+                    }
                     $r = addr_run($job['dir']);
                     if (!$r['ok']) throw new RuntimeException('地址整理失敗：' . $r['err']);
                     $rep = glob($job['dir'] . '/report/*' . ADDR_REPORT_SUFFIX);
