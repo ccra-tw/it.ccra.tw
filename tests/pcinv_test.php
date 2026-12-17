@@ -23,7 +23,7 @@ $now = strtotime('2026-12-09 12:00');
 $data = [
   'generated_at' => '2026-12-09T03:00:00+08:00',
   'glpi' => [
-    ['name' => 'PC<b>甲</b>', 'os' => 'Windows 11 Pro', 'os_ver' => '24H2', 'last_report' => '2026-12-08 09:00', 'cpu' => 'i5', 'ram_mb' => 16384, 'disk_mb' => 512000, 'software' => 88],
+    ['name' => 'PC<b>甲</b>', 'user' => '余<i>孟昕</i>', 'os' => 'Windows 11 Pro', 'os_ver' => '24H2', 'last_report' => '2026-12-08 09:00', 'cpu' => 'i5', 'ram_mb' => 16384, 'disk_mb' => 512000, 'software' => 88],
     ['name' => 'Mac乙', 'os' => 'macOS', 'os_ver' => '15', 'last_report' => '2026-11-20 09:00', 'cpu' => '', 'ram_mb' => 0, 'disk_mb' => 2097152, 'software' => 5],
     'not-an-array',
   ],
@@ -46,6 +46,8 @@ ok(strpos($h, '110-107') !== false && strpos($h, '2026-12-07') !== false, '未�
 ok(strpos($h, '16 GB') !== false && strpos($h, '2 TB') !== false, '記憶體／硬碟換算 GB、TB');
 ok(substr_count($h, '久未回報') === 1, '只有超過 7 天沒回報的那台標「久未回報」');
 ok(strpos($h, 'Windows 11 Pro 24H2') !== false, '作業系統與版本合併顯示');
+ok(strpos($h, '<th>使用者</th>') !== false && strpos($h, '余&lt;i&gt;孟昕') !== false && strpos($h, '<i>孟昕') === false, '使用者欄顯示並 HTML 跳脫');
+ok(substr_count($h, '<td>—</td>') >= 1, '沒填使用者顯示 —');
 $h2 = pcinv_render($d2, $w2, $now);
 ok(strpos($h2, 'pc-warn') !== false && strpos($h2, 'Mac乙') !== false, '過期時警示與資料同時出現');
 $h3 = pcinv_render(null, '還沒有個人電腦資料');

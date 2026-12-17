@@ -79,13 +79,13 @@ function pcinv_render($d, $warn, $now = null) {
     if (!$rows) {
         $o .= '<p class="meta">GLPI 目前沒有任何電腦回報。</p>';
     } else {
-        $o .= '<div class="pc-scroll"><table class="pc-table"><thead><tr><th>名稱</th><th>作業系統</th><th>最後回報</th><th>處理器</th><th>記憶體</th><th>硬碟</th><th>軟體數</th></tr></thead><tbody>';
+        $o .= '<div class="pc-scroll"><table class="pc-table"><thead><tr><th>名稱</th><th>使用者</th><th>作業系統</th><th>最後回報</th><th>處理器</th><th>記憶體</th><th>硬碟</th><th>軟體數</th></tr></thead><tbody>';
         foreach ($rows as $r) {
             $last = (string)($r['last_report'] ?? '');
             $t = $last !== '' ? strtotime($last) : false;
             $late = $t === false || ($now - $t) > PCINV_LATE_DAYS * 86400;
             $os = trim(($r['os'] ?? '') . ' ' . ($r['os_ver'] ?? ''));
-            $o .= '<tr' . ($late ? ' class="pc-late"' : '') . '><td>' . pc_h($r['name'] ?? '') . '</td><td>' . pc_h($os !== '' ? $os : '—') . '</td><td>'
+            $o .= '<tr' . ($late ? ' class="pc-late"' : '') . '><td>' . pc_h($r['name'] ?? '') . '</td><td>' . pc_h((is_string($r['user'] ?? null) && $r['user'] !== '') ? $r['user'] : '—') . '</td><td>' . pc_h($os !== '' ? $os : '—') . '</td><td>'
                 . pc_h($last !== '' ? $last : '—') . ($late ? ' <span class="tag pc-late-tag">久未回報</span>' : '') . '</td><td>' . pc_h(($r['cpu'] ?? '') !== '' ? $r['cpu'] : '—')
                 . '</td><td>' . pc_h(pc_size($r['ram_mb'] ?? 0)) . '</td><td>' . pc_h(pc_size($r['disk_mb'] ?? 0)) . '</td><td>' . (int)($r['software'] ?? 0) . '</td></tr>';
         }
