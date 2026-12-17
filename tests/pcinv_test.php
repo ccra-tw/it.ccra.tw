@@ -47,7 +47,7 @@ ok(strpos($h, '16 GB') !== false && strpos($h, '2 TB') !== false, '記憶體／�
 ok(substr_count($h, '久未回報') === 1, '只有超過 7 天沒回報的那台標「久未回報」');
 ok(strpos($h, 'Windows 11 Pro 24H2') !== false, '作業系統與版本合併顯示');
 ok(strpos($h, '<th>使用者</th>') !== false && strpos($h, '余&lt;i&gt;孟昕') !== false && strpos($h, '<i>孟昕') === false, '使用者欄顯示並 HTML 跳脫');
-ok(substr_count($h, '<td>—</td>') >= 1, '沒填使用者顯示 —');
+ok(strpos($h, '<td class="pc-user"><span>—</span></td>') !== false, '沒填使用者顯示 —');
 $h2 = pcinv_render($d2, $w2, $now);
 ok(strpos($h2, 'pc-warn') !== false && strpos($h2, 'Mac乙') !== false, '過期時警示與資料同時出現');
 $h3 = pcinv_render(null, '還沒有個人電腦資料');

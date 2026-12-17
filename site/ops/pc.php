@@ -34,6 +34,9 @@ h3{font-size:16px;margin:18px 0 6px}
 .pc-table th,.pc-table td{text-align:left;padding:6px 8px;border-top:1px solid var(--edge);vertical-align:top;overflow-wrap:anywhere}
 .pc-table th{white-space:nowrap;font-weight:800}
 .pc-late td{color:var(--muted)}
+/* 使用者欄：依內容寬度不換行，最多 5 個中文字寬，超過才換行（孟昕 12/17） */
+.pc-table td.pc-user{white-space:nowrap}
+.pc-table td.pc-user span{display:inline-block;max-width:5em;white-space:normal;overflow-wrap:anywhere}
 .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:800}
 .pc-late-tag{background:color-mix(in srgb,var(--yellow) 22%,var(--panel))}
 </style>
