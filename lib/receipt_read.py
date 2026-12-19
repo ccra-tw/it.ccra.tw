@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """物資捐贈收據系統：讀「地址整理」後的名單 xlsx，輸出 JSON 給 PHP 匯入（GitHub #21）。
 
-用法：python3 receipt_read.py <檔案.xlsx> [工作表名] [--prep-city]
+用法：python3 receipt_read.py <檔案.xlsx> [工作表名] [--prep-city | --prepped]
   --prep-city：有獨立縣市欄時，把縣市補進該檔的地址欄後存回（給地址整理用的暫存工作檔），只印 {"sheet","prepped"}
+  --prepped：讀的是本次 --prep-city 後再經地址整理的報表，才採用「縣市待確認」欄；
+             沒帶時一律忽略檔案裡的同名欄（使用者原檔可能自帶空白或過期的），縣市照常重算
 輸出（stdout，UTF-8 JSON）：
   {"sheets":[...], "sheet":"全部訂單", "header_row":1, "columns":[原欄名...],
    "mapping":{"name":"收件人", ...}, "missing":[對不到的必要欄], "rows":[{...}, ...]}
@@ -32,7 +34,7 @@ FIELDS = [  # (系統欄位, 認得的欄名依優先順序)
     ('send', ['收據寄發', '收據索取', '收據']),
     ('check_note', ['檢核說明']),
     ('dup_note', ['重複字']),
-    ('city_note', [CITY_NOTE_COL]),     # 12/20：--prep-city 寫進工作檔的縣市待確認說明，經地址整理工具原樣帶到報表
+    ('city_note', [CITY_NOTE_COL]),     # 12/20：--prep-city 寫進工作檔的縣市待確認說明，經地址整理工具原樣帶到報表（只在 --prepped 時採用）
 ]
 REQUIRED = ['name', 'raw_addr', 'qty']
 FALLBACK = {'name': '姓名', 'raw_addr': '地址', 'qty': '數量'}  # 欄名對不到時的關鍵字
@@ -168,7 +170,13 @@ def prep_city(path, sheet, hr, cols, mapping):
                     cell.value = wbv[name][cell.coordinate].value
     wbv.close()
     ws = wb[sheet]
-    ci, ai = cols.index(mapping['raw_city']) + 1, cols.index(mapping['raw_addr']) + 1
+    # 12/20 大沈三審：原檔可能自帶「縣市待確認」欄（空白、過期，或重複整理留下的），
+    # 先全部刪掉，工作檔只留本次寫入的一欄，重讀時才不會因同名欄取到舊的那欄。
+    for c in range(ws.max_column, 0, -1):
+        if norm(ws.cell(hr, c).value) == CITY_NOTE_COL:
+            ws.delete_cols(c)
+    hdr = [norm(ws.cell(hr, c).value) for c in range(1, ws.max_column + 1)]
+    ci, ai = hdr.index(mapping['raw_city']) + 1, hdr.index(mapping['raw_addr']) + 1
     ni = ws.max_column + 1     # 12/20：待確認說明寫進新欄，地址整理工具原樣帶到報表，重讀時還看得到
     ws.cell(hr, ni).value = CITY_NOTE_COL
     n = 0
@@ -187,7 +195,8 @@ def prep_city(path, sheet, hr, cols, mapping):
 def main():
     path = sys.argv[1]
     prep = '--prep-city' in sys.argv[2:]
-    args = [x for x in sys.argv[2:] if x != '--prep-city']
+    prepped = '--prepped' in sys.argv[2:]
+    args = [x for x in sys.argv[2:] if x not in ('--prep-city', '--prepped')]
     want = args[0] if args else ''
     wb = load_workbook(path, read_only=True, data_only=True)
     sheets = wb.sheetnames
@@ -209,6 +218,9 @@ def main():
         wb.close()
         print(json.dumps({'sheet': s, 'prepped': prep_city(path, s, hr, cols, mapping)}, ensure_ascii=False))
         return
+    # 12/20 大沈三審：只有本次整理的報表（--prepped）且同名欄恰好一欄，才採用「縣市待確認」；否則忽略、照常重算
+    if not prepped or cols.count(CITY_NOTE_COL) != 1:
+        mapping.pop('city_note', None)
     idx = {k: cols.index(v) for k, v in mapping.items()}
     rows = []
     for n, r in enumerate(wb[s].iter_rows(min_row=hr + 1, values_only=True), start=1):
