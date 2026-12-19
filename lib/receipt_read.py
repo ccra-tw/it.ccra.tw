@@ -16,6 +16,7 @@
 import json, re, sys
 from openpyxl import load_workbook
 
+CITY_NOTE_COL = '縣市待確認'   # --prep-city 新增的欄（只在暫存工作檔，不動使用者原檔）
 FIELDS = [  # (系統欄位, 認得的欄名依優先順序)
     ('receipt_no', ['收據編號', '收據號碼']),
     ('order_no', ['訂單編號', '平台訂單編號', '系統訂單編號']),
@@ -31,10 +32,11 @@ FIELDS = [  # (系統欄位, 認得的欄名依優先順序)
     ('send', ['收據寄發', '收據索取', '收據']),
     ('check_note', ['檢核說明']),
     ('dup_note', ['重複字']),
+    ('city_note', [CITY_NOTE_COL]),     # 12/20：--prep-city 寫進工作檔的縣市待確認說明，經地址整理工具原樣帶到報表
 ]
 REQUIRED = ['name', 'raw_addr', 'qty']
 FALLBACK = {'name': '姓名', 'raw_addr': '地址', 'qty': '數量'}  # 欄名對不到時的關鍵字
-NAME_PREFER = ('捐贈', '收件')               # 姓名後備：優先取捐贈人／收件人的姓名欄
+NAME_PREFER = ('捐贈人', '收件人')           # 姓名後備：優先取標題明確是捐贈人／收件人的姓名欄
 NAME_SKIP = ('義工', '勸募', '經手', '業務')    # 姓名後備：這些是經手人，不是收件人
 
 
@@ -70,7 +72,8 @@ def map_header(cells):
                 # 12/17 DLC（大沈複審）：只對姓名後備處理經手人角色。
                 # 先取標題有「捐贈」或「收件」的姓名欄（例：「義工捐贈人姓名」仍是捐贈人），
                 # 沒有才取其餘、但排除經手人欄（例：「愛心勸募義工姓名」）。
-                donor = [c for c in hit if any(x in c for x in NAME_PREFER)]
+                # 12/20 大沈複審：「捐贈經手人姓名」含「捐贈」卻是經手人 → 明確角色欄也要排除經手人字
+                donor = [c for c in hit if any(x in c for x in NAME_PREFER) and not any(x in c for x in ('經手', '業務', '勸募'))]
                 hit = donor or [c for c in hit if not any(x in c for x in NAME_SKIP)]
             if hit:
                 mapping[key] = hit[0]
@@ -97,20 +100,28 @@ def full_city(v):
     return hits[0] if len(hits) == 1 else ''
 
 
+def addr_cities(addr):
+    """地址開頭寫的縣市：全名回 [全名]；只寫簡稱（「臺北中正區…」）回簡稱對得到的縣市（新竹→市、縣兩個）；都沒有回 []。"""
+    a = _t(addr).strip()
+    full = [x for x in CITIES if a.startswith(x)]
+    return full or [x for x in CITIES if a.startswith(x[:-1])]
+
+
 def merge_city(city_col, addr):
-    """回傳 (地址, 待確認說明)。地址已有縣市全名就不動；與縣市欄不一致或縣市欄認不得時標待確認。"""
+    """回傳 (地址, 待確認說明)。補縣市前先辨識地址開頭（全名或簡稱）：
+    縣市欄認不得 → 不補、標待確認（地址已有縣市也標，12/20 大沈：「火星」配完整地址不可安靜放過）；
+    地址開頭已有縣市 → 與縣市欄相同就不動，不同就不補、標待確認（12/20：「新北市」配「臺北中正區…」原本會補成「新北市臺北中正區」）；
+    地址沒有縣市 → 補上。"""
     if not city_col or not addr:
         return addr, ''
     c = full_city(city_col)
-    head = next((x for x in CITIES if _t(addr).startswith(x)), '')
-    if head:
-        if c and head != c:
-            return addr, f'{CITY_NOTE}（縣市欄「{city_col}」與地址開頭不同）'
-        return addr, ''
     if not c:
         return addr, f'{CITY_NOTE}（縣市欄「{city_col}」無法辨識）'
-    if _t(addr).startswith(c[:-1]):   # 地址寫簡稱（例「新北板橋區…」）：已有縣市，不重複補
-        return addr, ''
+    head = addr_cities(addr)
+    if head:
+        if c in head:
+            return addr, ''
+        return addr, f'{CITY_NOTE}（縣市欄「{city_col}」與地址開頭不同）'
     return c + addr, ''
 
 
@@ -147,17 +158,29 @@ def prep_city(path, sheet, hr, cols, mapping):
     if 'raw_city' not in mapping or 'raw_addr' not in mapping:
         return 0
     wb = load_workbook(path)
+    wbv = load_workbook(path, data_only=True)
+    # 12/20 大沈複審：openpyxl 存檔會丟掉公式的計算快取，重讀時數量變 0。
+    # 工作檔是暫存複本，存檔前把所有公式格換成 Excel 存下的計算值（原檔不動）。
+    for name in wb.sheetnames:
+        for row in wb[name].iter_rows():
+            for cell in row:
+                if cell.data_type == 'f' or (isinstance(cell.value, str) and cell.value.startswith('=')):
+                    cell.value = wbv[name][cell.coordinate].value
+    wbv.close()
     ws = wb[sheet]
     ci, ai = cols.index(mapping['raw_city']) + 1, cols.index(mapping['raw_addr']) + 1
+    ni = ws.max_column + 1     # 12/20：待確認說明寫進新欄，地址整理工具原樣帶到報表，重讀時還看得到
+    ws.cell(hr, ni).value = CITY_NOTE_COL
     n = 0
     for r in range(hr + 1, ws.max_row + 1):
         a, c = norm(ws.cell(r, ai).value), norm(ws.cell(r, ci).value)
-        m, _ = merge_city(c, a)
+        m, note = merge_city(c, a)
         if m != a:
             ws.cell(r, ai).value = m
             n += 1
-    if n:
-        wb.save(path)
+        if note:
+            ws.cell(r, ni).value = note
+    wb.save(path)
     return n
 
 
@@ -193,7 +216,10 @@ def main():
         if not get('name') and not get('raw_addr'):
             continue
         # 12/17 DLC：縣市在獨立欄，補回地址前面，地址整理才判得出縣市；判不準的標待確認、不硬補
-        raw_addr, city_note = merge_city(get('raw_city'), get('raw_addr'))
+        if 'city_note' in idx:   # 已由 --prep-city 補過縣市（整理後報表）：用工作檔記下的說明，不再重算
+            raw_addr, city_note = get('raw_addr'), get('city_note')
+        else:
+            raw_addr, city_note = merge_city(get('raw_city'), get('raw_addr'))
         note = '；'.join(x for x in (get('check_note'), city_note) if x)
         rows.append({
             'src_row': hr + n, 'receipt_no': get('receipt_no'), 'order_no': get('order_no'), 'name': get('name'),

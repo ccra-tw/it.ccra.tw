@@ -101,6 +101,38 @@ out = json.loads(subprocess.run([sys.executable, os.path.join(LIB, 'receipt_read
 col = [c.value for c in load_workbook(p11).active['C']][1:]
 ok(out['prepped'] == 2 and col[1] == '新北市板橋區測試路1號' and col[3] == '台中市西區測試路1號' and col[2] == '臺北市中正區測試路1號' and col[5] == '中區測試路1號',
    '--prep-city 只補能確定的兩格，不一致與認不得的不動')
+# ⑦ 大沈 12/20 複審（eed68ed）回歸案例
+wb = Workbook(); ws = wb.active; ws.append(['捐贈經手人姓名', '捐贈人姓名', '地址', '數量']); ws.append(['辰經手', '巳測試', '臺北市中正區測試路12號', 1])
+ph = os.path.join(d, 'handler.xlsx'); wb.save(ph)
+r = run(ph)
+ok(r['mapping'].get('name') == '捐贈人姓名' and r['rows'][0]['name'] == '巳測試', '「捐贈經手人姓名」排在前面也不當收件人，取「捐贈人姓名」')
+wb = Workbook(); ws = wb.active; ws.append(['收件人', '地址縣市', '地址', '數量'])
+ws.append(['午測試', '新北市', '臺北中正區測試路1號', 1]); ws.append(['未測試', '火星', '臺北市中正區測試路2號', 1]); ws.append(['申測試', '新竹縣', '新竹竹北市測試路3號', 1])
+pc = os.path.join(d, 'cityshort.xlsx'); wb.save(pc)
+r = run(pc)
+ok(r['rows'][0]['raw_addr'] == '臺北中正區測試路1號' and '與地址開頭不同' in r['rows'][0]['check_note'], '縣市欄「新北市」配地址簡稱「臺北中正區」：不補成「新北市臺北…」、標待確認')
+ok(r['rows'][1]['raw_addr'] == '臺北市中正區測試路2號' and '無法辨識' in r['rows'][1]['check_note'], '縣市欄「火星」配完整地址：標待確認（不再空白）')
+ok(r['rows'][2]['raw_addr'] == '新竹竹北市測試路3號' and r['rows'][2]['check_note'] == '', '簡稱「新竹」同時對到市與縣，縣市欄是其中之一：不動、不標')
+wb = Workbook(); ws = wb.active; ws.append(['收件人', '地址縣市', '地址', '數量'])
+ws.append(['酉測試', '嘉義市', '西區測試街1號', '=1+2']); ws.append(['戌測試', '新北市', '臺北中正區測試路1號', 1])
+pf = os.path.join(d, 'formula.xlsx'); wb.save(pf)
+# openpyxl 寫的公式沒有計算快取；用 Excel 的方式補一份快取值：直接改 XML 加 <v>3</v>
+import zipfile, re as _re
+tmp = pf + '.tmp'
+with zipfile.ZipFile(pf) as zi, zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as zo:
+    for it in zi.infolist():
+        data = zi.read(it.filename)
+        if it.filename == 'xl/worksheets/sheet1.xml':
+            data = _re.sub(rb'(<c r="D2"[^>]*>)<f>1\+2</f><v\s*/>|(<c r="D2"[^>]*>)<f>1\+2</f>(<v></v>)?', lambda m: (m.group(1) or m.group(2)) + b'<f>1+2</f><v>3</v>', data)
+        zo.writestr(it, data)
+os.replace(tmp, pf)
+ok(run(pf)['rows'][0]['qty'] == 3, '前提：原檔公式數量格讀得到計算快取 3')
+pw = os.path.join(d, 'formula_work.xlsx'); shutil.copy(pf, pw)
+out = json.loads(subprocess.run([sys.executable, os.path.join(LIB, 'receipt_read.py'), pw, '--prep-city'], capture_output=True, text=True, check=True).stdout)
+r = run(pw)
+ok(out['prepped'] == 1 and r['rows'][0]['qty'] == 3 and r['rows'][0]['raw_addr'] == '嘉義市西區測試街1號', '--prep-city 改寫工作檔後重讀，公式數量仍是 3（不再變 0）')
+ok(r['mapping'].get('city_note') == '縣市待確認' and '與地址開頭不同' in r['rows'][1]['check_note'] and r['rows'][0]['check_note'] == '', '--prep-city 把待確認說明寫進工作檔新欄，重讀（模擬整理後報表）預覽仍看得到')
+ok(r['rows'][1]['check_note'].count('縣市待確認') == 1, '重讀時不重算縣市，待確認說明不重複')
 # ③ 對不到必要欄位
 wb = Workbook(); ws = wb.active; ws.append(['甲', '乙']); ws.append(['1', '2'])
 p3 = os.path.join(d, 'bad.xlsx'); wb.save(p3)
