@@ -217,8 +217,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $src = $job['dir'] . '/data/01_list.xlsx';
                 $mv = (PHP_SAPI === 'cli' && getenv('ITCCRA_TEST_DB') === '1') ? 'copy' : 'move_uploaded_file';   // 測試接縫：命令列測試沒有真的上傳
                 if (!$mv($f['tmp_name'], $src)) throw new RuntimeException('上傳不完整，請重新上傳');
-                $read = function (string $p) {
-                    $out = shell_exec('python3 ' . escapeshellarg('/var/www/it-lib/receipt_read.py') . ' ' . escapeshellarg($p) . ' 2>/dev/null');
+                $read = function (string $p, bool $prepped = false) {   // 12/20：$prepped＝讀本次 --prep-city 後的整理報表
+                    $out = shell_exec('python3 ' . escapeshellarg('/var/www/it-lib/receipt_read.py') . ' ' . escapeshellarg($p) . ($prepped ? ' --prepped' : '') . ' 2>/dev/null');
                     $j = json_decode((string)$out, true);
                     if (!is_array($j)) throw new RuntimeException('讀不到這個 Excel（檔案可能損壞或有密碼）');
                     return $j;
@@ -226,11 +226,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $j = $read($src);
                 $tidy = isset($j['mapping']['zip'], $j['mapping']['address']);
                 if (!$tidy) {           // 還沒整理過地址：跑捐款服務組的地址整理程式
+                    if (isset($j['mapping']['raw_city'])) {   // 12/17 DLC：縣市在獨立欄 → 先補進工作檔的地址欄，整理工具才判得出縣市
+                        $pp = json_decode((string)shell_exec('python3 ' . escapeshellarg('/var/www/it-lib/receipt_read.py') . ' ' . escapeshellarg($src) . ' ' . escapeshellarg((string)$j['sheet']) . ' --prep-city 2>/dev/null'), true);
+                        if (!is_array($pp) || !isset($pp['prepped'])) throw new RuntimeException('讀不到這個 Excel 的縣市欄（檔案可能損壞）');
+                    }
                     $r = addr_run($job['dir']);
                     if (!$r['ok']) throw new RuntimeException('地址整理失敗：' . $r['err']);
                     $rep = glob($job['dir'] . '/report/*' . ADDR_REPORT_SUFFIX);
                     if (!$rep) throw new RuntimeException('地址整理沒有產出結果');
-                    $j = $read($rep[0]);
+                    $j = $read($rep[0], isset($pp));
                 }
                 if ($j['missing']) throw new RuntimeException('對不到必要欄位：' . implode('、', $j['missing']) . '（實際欄名：' . implode('、', array_filter($j['columns'])) . '）');
                 if (!$j['rows']) throw new RuntimeException('檔案裡沒有資料列');
