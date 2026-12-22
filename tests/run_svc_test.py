@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """在 ITSrv01 暫存目錄跑資訊服務申請的伺服器端測試（不動正式站）。
 把 repo 的 lib/、site/、deploy/ 複製到 /tmp/itccra-test/，把頁面裡的 /var/www/it-lib/ 改指向暫存 lib，
-再以 www-data 身分執行 tests/svc_apply_test.php（測試資料表為 *_test schema）。
+再經 deploy/gate_run.sh 隔離沙箱執行 deploy/run_tests.sh（與部署閘門同一份測試清單與同一把鎖；測試庫 itccra_gate）。
 用法：python tests/run_svc_test.py"""
 import os, subprocess, sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -21,6 +21,12 @@ with open(os.path.join(bdir, "site", "receipt", "print_baseline.php"), "wb") as 
     fh.write(subprocess.run(["git", "-C", ROOT, "show", f"{BASE_REF}:site/receipt/print.php"], capture_output=True, check=True).stdout)
 subprocess.run(["tar", "-C", ROOT, "-cf", "-", "lib", "site", "tests", "deploy", "-C", bdir, "site/receipt/print_baseline.php"], stdout=open(os.path.join(os.environ.get("TEMP", "/tmp"), "itccra-test.tar"), "wb"), check=True)
 subprocess.run(["scp", "-q", "-i", KEY, os.path.join(os.environ.get("TEMP", "/tmp"), "itccra-test.tar"), f"{HOST}:{T}/t.tar"], check=True)
-cmd = (f"cd {T} && tar -xf t.tar && grep -rl /var/www/it-lib/ site deploy/hostlog_cli.php | xargs sed -i 's#/var/www/it-lib/#{T}/lib/#g' && "
-       f"chmod -R a+rX {T} && sudo -n -u www-data php {T}/tests/svc_apply_test.php {T}/site {T}/lib; rc=$?; sudo -n -u www-data php {T}/tests/push_prefs_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/survey_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/addr_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/devprojects_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/systems_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/pcinv_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/prereview_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/zabbix_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/hostlog_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data php {T}/tests/wish_test.php {T}/site {T}/lib || rc=1; sudo -n -u www-data timeout 600 php -d memory_limit=512M {T}/tests/receipt_batchA_test.php {T}/site {T}/lib || rc=1; sudo -n install -d -o www-data -g www-data -m 755 /var/lib/it-ccra/fpmprobe; sudo -n -u www-data python3 {T}/tests/fpm_probe.py {T}/lib || rc=1; rm -rf {T}; exit $rc")
+# 測試清單在 deploy/run_tests.sh，一律經 deploy/gate_run.sh 的隔離沙箱跑（itccra-gate 身分、測試庫 itccra_gate），
+# 與部署閘門共用同一把鎖（/run/itccra-gate.lock），兩邊不會同時用到測試庫（大沈 ad4c7e3 審查第 3 點）。
+# 執行器只用正式站已部署、可信的那份；找不到就中止，絕不用這次上傳的候選版（候選版會以 sudo 執行，
+# 等於讓待審程式碼以 root 跑，大沈 40189e5 審查第 1 點）。閘門首次啟用要在隔離環境另外驗。
+GR = "/opt/it.ccra.tw/deploy/gate_run.sh"
+cmd = (f"cd {T} && mkdir src && tar -xf t.tar -C src && "
+       f"if [ ! -f {GR} ]; then echo \"中止：正式站沒有已部署的 {GR}，不用候選版執行器\"; rm -rf {T}; exit 3; fi; "
+       f"sudo -n sh {GR} {T}/src {T}/gate.log; rc=$?; cat {T}/gate.log; rm -rf {T}; exit $rc")
 sys.exit(subprocess.run(ssh + [cmd]).returncode)
