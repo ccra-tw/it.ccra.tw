@@ -21,6 +21,7 @@ for c in cp install chown chmod rm python3 systemd-run flock; do
     cat > "$T/bin/$c" <<EOF
 #!/bin/sh
 echo "$c \$*" >> "$T/ops.log"
+[ "$c" = systemd-run ] && [ "\${STUB_BREAK_LOG:-0}" = 1 ] && { /bin/rm -f "$T/run.log"; /bin/mkdir "$T/run.log"; }
 eval "f=\\\${STUB_FAIL_$(echo $c | tr -- - _):-0}"
 [ "\$f" = 1 ] && exit 1
 exit 0
@@ -51,7 +52,7 @@ chmod +x "$T/bin/"*
 pass=0; failn=0
 run() {  # run <名稱> <預期退出碼> <ops 檢查函式> [環境變數…]
     name=$1; want=$2; check=$3; shift 3
-    rm -f "$T/ops.log" "$T/err" "$T/run.log"; : > "$T/ops.log"
+    rm -rf "$T/ops.log" "$T/err" "$T/run.log"; : > "$T/ops.log"
     rm -rf "$G/work"; mkdir -p "$G/work"
     env PATH="$T/bin:/usr/bin:/bin" "$@" sh "$T/gate_run.sh" "$T/src" "$T/run.log" 2> "$T/err" > /dev/null
     rc=$?
@@ -63,8 +64,8 @@ run() {  # run <名稱> <預期退出碼> <ops 檢查函式> [環境變數…]
 }
 # 零操作：ops.log 只能有 id／flock／mktemp
 zero_ops() { ! grep -qvE '^(id|flock|mktemp) ' "$T/ops.log"; }
-# 失敗後清理只刪本次 W（rm 的參數必須在 $G/work/run. 底下）
-only_w_removed() { ! grep '^rm ' "$T/ops.log" | grep -qv "^rm -rf $G/work/run\." && grep -q "^rm -rf $G/work/run\." "$T/ops.log"; }
+# 失敗後清理只刪本次 W：rm 只能有一筆，且完整參數逐字等於本次目錄（大沈 e9624ca 複審）
+only_w_removed() { [ "$(grep -c '^rm ' "$T/ops.log")" = 1 ] && grep -qxF "rm -rf $G/work/run.OKOK01" "$T/ops.log"; }
 no_sandbox() { ! grep -q '^systemd-run ' "$T/ops.log"; }
 cp_fail_check() { only_w_removed && no_sandbox && [ "$(grep -c '^cp ' "$T/ops.log")" = 1 ] && ! grep -q '^install ' "$T/ops.log"; }
 inst_fail_check() { only_w_removed && no_sandbox && ! grep -q '^chown ' "$T/ops.log"; }
@@ -83,8 +84,10 @@ fi
 run "複製待測版本失敗"      78 cp_fail_check MKTEMP_MODE=ok STUB_FAIL_cp=1
 run "建立狀態目錄失敗"      78 inst_fail_check MKTEMP_MODE=ok STUB_FAIL_install=1
 run "設定擁有者失敗"        78 chown_fail_check MKTEMP_MODE=ok STUB_FAIL_chown=1
-run "改寫測試庫連線失敗"    78 "only_w_removed" MKTEMP_MODE=ok STUB_FAIL_python3=1
+py_fail_check() { only_w_removed && no_sandbox; }
+run "改寫測試庫連線失敗"    78 py_fail_check MKTEMP_MODE=ok STUB_FAIL_python3=1
 run "全部成功（沙箱回 0）"  0 ok_check MKTEMP_MODE=ok
 run "全部成功（沙箱回 1）"  1 ok_check MKTEMP_MODE=ok STUB_FAIL_systemd_run=1
+run "沙箱回 0 但結束紀錄寫不進去" 78 ok_check MKTEMP_MODE=ok STUB_BREAK_LOG=1
 echo "gate_run 準備階段隔離測試：通過 $pass、失敗 $failn"
 [ "$failn" = 0 ]

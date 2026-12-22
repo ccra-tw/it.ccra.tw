@@ -66,5 +66,6 @@ systemd-run --quiet --wait --pipe --collect --service-type=exec \
     -p Environment=ITCCRA_GATE=1 -p RuntimeMaxSec=1500 \
     sh "$W/t/$( [ $MODE = probe ] && echo tests/gate_probe.sh || echo deploy/run_tests.sh )" "$W/t" >> "$LOG" 2>&1
 rc=$?
-echo "閘門結束 $(date '+%F %T') rc=$rc" >> "$LOG"
+echo "閘門結束 $(date '+%F %T') rc=$rc" >> "$LOG" \
+    || { echo "寫不了結束紀錄（沙箱 rc=$rc），不放行" >&2; exit 78; }   # 大沈 e9624ca 複審：紀錄寫不完整不可回 0
 exit $rc
