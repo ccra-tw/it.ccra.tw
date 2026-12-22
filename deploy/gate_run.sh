@@ -1,15 +1,22 @@
 #!/bin/sh
 # 部署閘門的隔離執行器（Planner MplBTsyx；大沈 ad4c7e3 審查第 1、3 點）。以 root 執行，但待測版本的程式一律不在 root 下跑：
 #   ・用 systemd-run 開一次性沙箱，身分 itccra-gate（系統帳號、無 sudo、NoNewPrivileges）
-#   ・沙箱裡 /var/lib/it-ccra 換成這次執行專用的假狀態目錄（測試庫 itccra_gate 的連線、測試用 form_secret），
-#     正式狀態、/var/www、/opt 底下各站原始碼（addr-tool 除外，addr_test 要用）、/var/backups、relief／esign／glpi／zabbix 設定與資料都看不到；/run/php 換成沙箱自己的空目錄（不碰正式 php-fpm）
+#   ・沙箱裡 /var/lib/it-ccra 換成這次執行專用的假狀態目錄（測試庫 itccra_gate 的連線、測試用 form_secret）
+#   ・🔴 白名單式掛載（大沈 40189e5 審查第 2 點，12/23 改）：/opt、/var/www、/var/lib、/var/backups、/var/cache、/var/spool、
+#     /var/mail、/var/log、/srv 都換成空的唯讀 tmpfs，只把測試需要的東西掛回去——
+#       /var/lib/it-ccra ← 本次假狀態目錄（可寫）、/run/php ← 本次空目錄（可寫）、
+#       /opt/addr-tool ← 本次從正式工具複製的「獨立唯讀測試副本」（只含 tools/ 與 post/ 對照表，data／report 給空目錄）
+#     新增的資料目錄預設就看不到，不必再逐一列舉遮蔽；/etc 底下有機密的設定目錄另外遮蔽
+#   ・可讀範圍與資料庫可連目標的原始紀錄：sh deploy/gate_run.sh --probe <待測目錄> <紀錄檔>（同一組沙箱參數跑 tests/gate_probe.sh）
 #   ・itccra_gate 帳號在 pg_hba 只能連自己的測試庫，連 itccra／relief／zabbix 一律拒絕（主機一次性設定，見 Planner MplBTsyx）
 #   ・沙箱只回傳退出碼與輸出文字；通過與否由呼叫端（deploy.sh）綁定完整提交雜湊記錄
 # 鎖：/run/itccra-gate.lock 涵蓋整套測試。部署與手動送審（tests/run_svc_test.py）都經過這支，所以兩者不會同時用到測試庫。
-# 用法：sh deploy/gate_run.sh <待測目錄> <紀錄檔>
+# 用法：sh deploy/gate_run.sh [--probe] <待測目錄> <紀錄檔>
 #   待測目錄：git archive 解出的 lib site tests deploy（＋site/receipt/print_baseline.php）。本支會複製一份給沙箱，不改原目錄。
 # 退出碼：測試結果原樣傳回；75＝等不到鎖；78＝主機沒有隔離環境（fail closed）
 set -u
+MODE=tests
+[ "${1:-}" = --probe ] && { MODE=probe; shift; }
 SRC=${1:?需要待測目錄}
 LOG=${2:?需要紀錄檔}
 G=/var/lib/itccra-gate
@@ -25,15 +32,22 @@ install -d -m 0700 "$W/state" "$W/run"
 cp "$G/state-template/pg.json" "$G/state-template/form_secret" "$W/state/"
 chown -R itccra-gate:itccra-gate "$W"
 chmod 0750 "$W"
+# 地址整理工具的獨立唯讀測試副本：每次從正式工具複製 tools/ 與 post/（不含備份與 data／report），root 擁有、沙箱身分只能讀
+A="$W/addr"
+install -d -m 0755 "$A" "$A/data" "$A/report"
+cp -a /opt/addr-tool/tools /opt/addr-tool/post "$A/" || { echo "複製地址工具測試副本失敗，不跑測試、不放行" >&2; exit 78; }
+chown -R root:root "$A"; chmod -R a-w,a+rX "$A"
 echo "閘門 $(date '+%F %T') 鎖已取得，沙箱 $(basename "$W")" > "$LOG"
 systemd-run --quiet --wait --pipe --collect --service-type=exec \
     -p User=itccra-gate -p Group=itccra-gate \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict \
+    -p "TemporaryFileSystem=/opt:ro /var/www:ro /var/lib:ro /var/backups:ro /var/cache:ro /var/spool:ro /var/mail:ro /var/log:ro /srv:ro" \
+    -p "BindPaths=$W:$W $W/state:/var/lib/it-ccra $W/run:/run/php" \
+    -p "BindReadOnlyPaths=$A:/opt/addr-tool" \
     -p "ReadWritePaths=$W /var/lib/it-ccra /run/php" \
-    -p "BindPaths=$W/state:/var/lib/it-ccra $W/run:/run/php" \
-    -p "InaccessiblePaths=/var/www /opt/it.ccra.tw /opt/relief.ccra.tw /opt/relief-preview /opt/esign.ccra.tw /opt/church-census-demo /var/backups -/etc/relief -/etc/esign -/etc/glpi -/etc/zabbix -/var/lib/relief -/var/lib/esign -/var/lib/glpi -/var/lib/postgresql -/var/lib/glpi-agent $G/state-template" \
+    -p "InaccessiblePaths=-/etc/relief -/etc/esign -/etc/glpi -/etc/zabbix -/etc/it-ccra -/etc/ssl/private -/etc/cloudflared -/etc/postgresql -/etc/mysql" \
     -p Environment=ITCCRA_GATE=1 -p RuntimeMaxSec=1500 \
-    sh "$W/t/deploy/run_tests.sh" "$W/t" >> "$LOG" 2>&1
+    sh "$W/t/$( [ $MODE = probe ] && echo tests/gate_probe.sh || echo deploy/run_tests.sh )" "$W/t" >> "$LOG" 2>&1
 rc=$?
 echo "閘門結束 $(date '+%F %T') rc=$rc" >> "$LOG"
 exit $rc
