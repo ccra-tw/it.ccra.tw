@@ -23,9 +23,10 @@ subprocess.run(["tar", "-C", ROOT, "-cf", "-", "lib", "site", "tests", "deploy",
 subprocess.run(["scp", "-q", "-i", KEY, os.path.join(os.environ.get("TEMP", "/tmp"), "itccra-test.tar"), f"{HOST}:{T}/t.tar"], check=True)
 # 測試清單在 deploy/run_tests.sh，一律經 deploy/gate_run.sh 的隔離沙箱跑（itccra-gate 身分、測試庫 itccra_gate），
 # 與部署閘門共用同一把鎖（/run/itccra-gate.lock），兩邊不會同時用到測試庫（大沈 ad4c7e3 審查第 3 點）。
-# 執行器優先用正式站已部署的那份；正式站還沒有（閘門上線前送審）才用這次上傳的。
+# 執行器只用正式站已部署、可信的那份；找不到就中止，絕不用這次上傳的候選版（候選版會以 sudo 執行，
+# 等於讓待審程式碼以 root 跑，大沈 40189e5 審查第 1 點）。閘門首次啟用要在隔離環境另外驗。
 GR = "/opt/it.ccra.tw/deploy/gate_run.sh"
 cmd = (f"cd {T} && mkdir src && tar -xf t.tar -C src && "
-       f"if [ -f {GR} ]; then R={GR}; else R={T}/src/deploy/gate_run.sh; echo \"（正式站尚無 gate_run.sh，用本次上傳的執行器）\"; fi; "
-       f"sudo -n sh $R {T}/src {T}/gate.log; rc=$?; cat {T}/gate.log; rm -rf {T}; exit $rc")
+       f"if [ ! -f {GR} ]; then echo \"中止：正式站沒有已部署的 {GR}，不用候選版執行器\"; rm -rf {T}; exit 3; fi; "
+       f"sudo -n sh {GR} {T}/src {T}/gate.log; rc=$?; cat {T}/gate.log; rm -rf {T}; exit $rc")
 sys.exit(subprocess.run(ssh + [cmd]).returncode)
