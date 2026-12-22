@@ -22,9 +22,10 @@ echo "身分 $(id -un)；狀態目錄 $(ls /var/lib/it-ccra | tr '\n' ' ')"
 for f in $(find lib site deploy tests -name '*.php'); do
     php -l "$f" >/dev/null 2>&1 || { echo "❌ php -l $f"; php -l "$f"; rc=1; }
 done
-for t in svc_apply push_prefs survey addr devprojects systems prereview zabbix hostlog wish; do
+for t in svc_apply push_prefs survey addr devprojects systems pcinv prereview zabbix hostlog wish; do
     php "$T/tests/${t}_test.php" "$T/site" "$T/lib" || { echo "❌ ${t}_test.php"; rc=1; }
 done
+php "$T/tests/security_test.php" "$T/lib" || { echo "❌ security_test.php"; rc=1; }   # 戰情室資安頁（12/23 併入全套）
 # 收據系統：原本只在送審前另外手動跑，12/09 起併進全套（MplBTsyx）
 php "$T/tests/receipt_test.php" "$T/lib" db || { echo "❌ receipt_test.php"; rc=1; }
 php "$T/tests/receipt_page_test.php" "$T/site" "$T/lib" || { echo "❌ receipt_page_test.php"; rc=1; }
