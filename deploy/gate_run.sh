@@ -6,7 +6,9 @@
 #     /var/mail、/var/log、/srv 都換成空的唯讀 tmpfs，只把測試需要的東西掛回去——
 #       /var/lib/it-ccra ← 本次假狀態目錄（可寫）、/run/php ← 本次空目錄（可寫）、
 #       /opt/addr-tool ← 本次從正式工具複製的「獨立唯讀測試副本」（只含 tools/ 與 post/ 對照表，data／report 給空目錄）
-#     新增的資料目錄預設就看不到，不必再逐一列舉遮蔽；/etc 底下有機密的設定目錄另外遮蔽
+#     新增的資料目錄預設就看不到，不必再逐一列舉遮蔽；/etc 底下有機密或站台設定的目錄另外遮蔽
+#   ・PrivateNetwork：沙箱只有自己的 loopback，連不到主機上的 nginx、MariaDB、Zabbix 等任何 TCP 服務；
+#     測試庫改走 /var/run/postgresql unix socket（每次改寫本次 pg.json 的 host，範本不動）
 #   ・可讀範圍與資料庫可連目標的原始紀錄：sh deploy/gate_run.sh --probe <待測目錄> <紀錄檔>（同一組沙箱參數跑 tests/gate_probe.sh）
 #   ・itccra_gate 帳號在 pg_hba 只能連自己的測試庫，連 itccra／relief／zabbix 一律拒絕（主機一次性設定，見 Planner MplBTsyx）
 #   ・沙箱只回傳退出碼與輸出文字；通過與否由呼叫端（deploy.sh）綁定完整提交雜湊記錄
@@ -30,6 +32,9 @@ trap 'rm -rf "$W"' EXIT
 cp -a "$SRC" "$W/t"
 install -d -m 0700 "$W/state" "$W/run"
 cp "$G/state-template/pg.json" "$G/state-template/form_secret" "$W/state/"
+# 沙箱沒有網路（PrivateNetwork），測試庫改走 unix socket；pg_hba 只准 itccra_gate 以 socket 連 itccra_gate 庫
+python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["host"]="/var/run/postgresql";json.dump(d,open(p,"w"))' "$W/state/pg.json" \
+    || { echo "改寫測試庫連線失敗，不跑測試、不放行" >&2; exit 78; }
 chown -R itccra-gate:itccra-gate "$W"
 chmod 0750 "$W"
 # 地址整理工具的獨立唯讀測試副本：每次從正式工具複製 tools/ 與 post/（不含備份與 data／report），root 擁有、沙箱身分只能讀
@@ -40,12 +45,12 @@ chown -R root:root "$A"; chmod -R a-w,a+rX "$A"
 echo "閘門 $(date '+%F %T') 鎖已取得，沙箱 $(basename "$W")" > "$LOG"
 systemd-run --quiet --wait --pipe --collect --service-type=exec \
     -p User=itccra-gate -p Group=itccra-gate \
-    -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict \
+    -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict -p PrivateNetwork=yes \
     -p "TemporaryFileSystem=/opt:ro /var/www:ro /var/lib:ro /var/backups:ro /var/cache:ro /var/spool:ro /var/mail:ro /var/log:ro /srv:ro" \
     -p "BindPaths=$W:$W $W/state:/var/lib/it-ccra $W/run:/run/php" \
     -p "BindReadOnlyPaths=$A:/opt/addr-tool" \
     -p "ReadWritePaths=$W /var/lib/it-ccra /run/php" \
-    -p "InaccessiblePaths=-/etc/relief -/etc/esign -/etc/glpi -/etc/zabbix -/etc/it-ccra -/etc/ssl/private -/etc/cloudflared -/etc/postgresql -/etc/mysql" \
+    -p "InaccessiblePaths=-/etc/relief -/etc/esign -/etc/glpi -/etc/zabbix -/etc/it-ccra -/etc/ssl/private -/etc/cloudflared -/etc/postgresql -/etc/mysql -/etc/glpi-agent -/etc/nginx -/etc/systemd/system -/etc/cloud" \
     -p Environment=ITCCRA_GATE=1 -p RuntimeMaxSec=1500 \
     sh "$W/t/$( [ $MODE = probe ] && echo tests/gate_probe.sh || echo deploy/run_tests.sh )" "$W/t" >> "$LOG" 2>&1
 rc=$?

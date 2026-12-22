@@ -29,11 +29,13 @@ echo "== 五、資料庫可連目標（itccra_gate 角色，用沙箱假狀態�
 php -r '
 $c = json_decode(file_get_contents("/var/lib/it-ccra/pg.json"), true);
 foreach (["itccra_gate","itccra","relief","zabbix","church_db_demo","postgres"] as $db) {
-  try { new PDO("pgsql:host={$c["host"]};dbname=$db", $c["user"], $c["pass"], [PDO::ATTR_TIMEOUT=>5]); echo "$db：可連\n"; }
-  catch (Throwable $e) { $m = $e->getMessage(); echo "$db：拒絕（" . (preg_match("/no pg_hba.conf entry|permission denied|does not exist/", $m, $x) ? $x[0] : "其他錯誤") . "）\n"; }
+  try { new PDO("pgsql:host={$c["host"]};dbname=$db", $c["user"], $c["pass"], [PDO::ATTR_TIMEOUT=>5]); echo "{$db}：可連\n"; }
+  catch (Throwable $e) { $m = $e->getMessage(); echo "{$db}：拒絕（" . (preg_match("/no pg_hba.conf entry|permission denied|does not exist/", $m, $x) ? $x[0] : "其他錯誤") . "）\n"; }
 }'
 echo "== 六、本機服務埠（只測 TCP 能不能連）"
 php -r 'foreach ([22,80,443,3306,5432,6379,8080,10050,10051] as $p) { $s = @fsockopen("127.0.0.1", $p, $e, $m, 3); echo "127.0.0.1:$p " . ($s ? "可連" : "不通") . "\n"; if ($s) fclose($s); }'
+echo "== 六之二、MariaDB 不帶密碼（本機 socket）"
+php -r 'foreach (["root","itccra-gate",""] as $u) { try { new PDO("mysql:unix_socket=/run/mysqld/mysqld.sock", $u, ""); echo "使用者「{$u}」：可登入\n"; } catch (Throwable $e) { echo "使用者「{$u}」：拒絕\n"; } }'
 echo "== 七、sudo"
 sudo -n true 2>&1 | head -1
 echo "== 探測結束"
