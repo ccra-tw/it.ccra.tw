@@ -15,34 +15,46 @@
 # 鎖：/run/itccra-gate.lock 涵蓋整套測試。部署與手動送審（tests/run_svc_test.py）都經過這支，所以兩者不會同時用到測試庫。
 # 用法：sh deploy/gate_run.sh [--probe] <待測目錄> <紀錄檔>
 #   待測目錄：git archive 解出的 lib site tests deploy（＋site/receipt/print_baseline.php）。本支會複製一份給沙箱，不改原目錄。
-# 退出碼：測試結果原樣傳回；75＝等不到鎖；78＝主機沒有隔離環境（fail closed）
+# 退出碼：測試結果原樣傳回；75＝等不到鎖；78＝主機沒有隔離環境或準備沙箱任一步失敗（fail closed）
+# 🔴 大沈 c1ed681 複審：mktemp 失敗或沒有輸出時 W 會是空字串，後續 install -d "$W/run" 會以 root 動到主機的 /run。
+#    所以 W 必須確認是本次在 $G/work 底下新建的目錄才往下走、才註冊清理；之後每一步失敗都中止（退出 78）。
+#    隔離測試：tests/gate_run_prep_test.sh（替身命令，不碰主機）
 set -u
+G=/var/lib/itccra-gate
+LOCK=/run/itccra-gate.lock
+fail() { echo "$1，不跑測試、不放行" >&2; exit 78; }
 MODE=tests
 [ "${1:-}" = --probe ] && { MODE=probe; shift; }
 SRC=${1:?需要待測目錄}
 LOG=${2:?需要紀錄檔}
-G=/var/lib/itccra-gate
 [ "$(id -u)" = 0 ] || { echo "gate_run 需要 root（由 deploy.sh 或 sudo 呼叫）" >&2; exit 78; }
 id itccra-gate >/dev/null 2>&1 && [ -s "$G/state-template/pg.json" ] && [ -s "$G/state-template/form_secret" ] \
     || { echo "主機缺少閘門隔離環境（itccra-gate 帳號或 $G/state-template），不跑測試、不放行" >&2; exit 78; }
-exec 9>/run/itccra-gate.lock
+( : >>"$LOCK" ) 2>/dev/null || fail "開不了測試鎖檔"   # 先在子 shell 試開：exec 的轉向失敗會讓 sh 直接以 2 結束，不是 78
+exec 9>"$LOCK"
 flock -w 1800 9 || { echo "等不到測試鎖（另一次測試超過 30 分鐘）" >&2; exit 75; }
-W=$(mktemp -d "$G/work/run.XXXXXX")
+W=$(mktemp -d "$G/work/run.XXXXXX") || fail "建立暫存工作目錄失敗（mktemp）"
+case "$W" in
+    "$G/work/run."??????) ;;
+    *) fail "暫存工作目錄不是預期位置（mktemp 回傳「$W」）" ;;
+esac
+[ -d "$W" ] && [ ! -L "$W" ] || fail "暫存工作目錄不存在或是連結（$W）"
 trap 'rm -rf "$W"' EXIT
-cp -a "$SRC" "$W/t"
-install -d -m 0700 "$W/state" "$W/run"
-cp "$G/state-template/pg.json" "$G/state-template/form_secret" "$W/state/"
+cp -a "$SRC" "$W/t" || fail "複製待測版本失敗"
+install -d -m 0700 "$W/state" "$W/run" || fail "建立沙箱狀態目錄失敗"
+cp "$G/state-template/pg.json" "$G/state-template/form_secret" "$W/state/" || fail "複製測試庫設定失敗"
 # 沙箱沒有網路（PrivateNetwork），測試庫改走 unix socket；pg_hba 只准 itccra_gate 以 socket 連 itccra_gate 庫
 python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d["host"]="/var/run/postgresql";json.dump(d,open(p,"w"))' "$W/state/pg.json" \
-    || { echo "改寫測試庫連線失敗，不跑測試、不放行" >&2; exit 78; }
-chown -R itccra-gate:itccra-gate "$W"
-chmod 0750 "$W"
+    || fail "改寫測試庫連線失敗"
+chown -R itccra-gate:itccra-gate "$W" || fail "設定沙箱目錄擁有者失敗"
+chmod 0750 "$W" || fail "設定沙箱目錄權限失敗"
 # 地址整理工具的獨立唯讀測試副本：每次從正式工具複製 tools/ 與 post/（不含備份與 data／report），root 擁有、沙箱身分只能讀
 A="$W/addr"
-install -d -m 0755 "$A" "$A/data" "$A/report"
-cp -a /opt/addr-tool/tools /opt/addr-tool/post "$A/" || { echo "複製地址工具測試副本失敗，不跑測試、不放行" >&2; exit 78; }
-chown -R root:root "$A"; chmod -R a-w,a+rX "$A"
-echo "閘門 $(date '+%F %T') 鎖已取得，沙箱 $(basename "$W")" > "$LOG"
+install -d -m 0755 "$A" "$A/data" "$A/report" || fail "建立地址工具副本目錄失敗"
+cp -a /opt/addr-tool/tools /opt/addr-tool/post "$A/" || fail "複製地址工具測試副本失敗"
+chown -R root:root "$A" || fail "設定地址工具副本擁有者失敗"
+chmod -R a-w,a+rX "$A" || fail "設定地址工具副本唯讀失敗"
+echo "閘門 $(date '+%F %T') 鎖已取得，沙箱 $(basename "$W")" > "$LOG" || fail "寫不了紀錄檔"
 systemd-run --quiet --wait --pipe --collect --service-type=exec \
     -p User=itccra-gate -p Group=itccra-gate \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict -p PrivateNetwork=yes \

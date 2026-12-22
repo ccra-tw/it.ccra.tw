@@ -28,6 +28,7 @@ for t in svc_apply push_prefs survey addr devprojects systems pcinv prereview za
     php -d date.timezone=Asia/Taipei "$T/tests/${t}_test.php" "$T/site" "$T/lib" || { echo "❌ ${t}_test.php"; rc=1; }
 done
 php -d date.timezone=Asia/Taipei "$T/tests/security_test.php" "$T/lib" || { echo "❌ security_test.php"; rc=1; }   # 戰情室資安頁（12/23 併入全套）
+sh "$T/tests/gate_run_prep_test.sh" || { echo "❌ gate_run_prep_test.sh"; rc=1; }   # 閘門準備階段（替身命令，不碰主機；大沈 c1ed681 複審）
 # 收據系統：原本只在送審前另外手動跑，12/09 起併進全套（MplBTsyx）
 php -d date.timezone=Asia/Taipei "$T/tests/receipt_test.php" "$T/lib" db || { echo "❌ receipt_test.php"; rc=1; }
 php -d date.timezone=Asia/Taipei "$T/tests/receipt_page_test.php" "$T/site" "$T/lib" || { echo "❌ receipt_page_test.php"; rc=1; }
