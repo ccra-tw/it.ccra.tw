@@ -16,6 +16,8 @@ cd "$T" || exit 2
 cp tests/fixtures/dept_map_fake.json /var/lib/it-ccra/dept_map.json
 export TMPDIR="$(dirname "$T")"
 grep -rl /var/www/it-lib/ site deploy/hostlog_cli.php | xargs sed -i "s#/var/www/it-lib/#$T/lib/#g"
+# 測試與頁面同一個時區：頁面由 lib/access.php 設台北時間，命令列預設 UTC；不設的話 00:00–08:00 跑測試，
+# 測試算的日期（CSRF、每日上限）會比頁面少一天而誤判失敗（12/23 01:2x 實際踩到）
 rc=0
 echo "身分 $(id -un)；狀態目錄 $(ls /var/lib/it-ccra | tr '\n' ' ')"
 # 語法檢查：任何一個 PHP 檔不過就算失敗（測試沒載入的頁面也會被檢查到）
@@ -23,14 +25,14 @@ for f in $(find lib site deploy tests -name '*.php'); do
     php -l "$f" >/dev/null 2>&1 || { echo "❌ php -l $f"; php -l "$f"; rc=1; }
 done
 for t in svc_apply push_prefs survey addr devprojects systems pcinv prereview zabbix hostlog wish; do
-    php "$T/tests/${t}_test.php" "$T/site" "$T/lib" || { echo "❌ ${t}_test.php"; rc=1; }
+    php -d date.timezone=Asia/Taipei "$T/tests/${t}_test.php" "$T/site" "$T/lib" || { echo "❌ ${t}_test.php"; rc=1; }
 done
-php "$T/tests/security_test.php" "$T/lib" || { echo "❌ security_test.php"; rc=1; }   # 戰情室資安頁（12/23 併入全套）
+php -d date.timezone=Asia/Taipei "$T/tests/security_test.php" "$T/lib" || { echo "❌ security_test.php"; rc=1; }   # 戰情室資安頁（12/23 併入全套）
 # 收據系統：原本只在送審前另外手動跑，12/09 起併進全套（MplBTsyx）
-php "$T/tests/receipt_test.php" "$T/lib" db || { echo "❌ receipt_test.php"; rc=1; }
-php "$T/tests/receipt_page_test.php" "$T/site" "$T/lib" || { echo "❌ receipt_page_test.php"; rc=1; }
+php -d date.timezone=Asia/Taipei "$T/tests/receipt_test.php" "$T/lib" db || { echo "❌ receipt_test.php"; rc=1; }
+php -d date.timezone=Asia/Taipei "$T/tests/receipt_page_test.php" "$T/site" "$T/lib" || { echo "❌ receipt_page_test.php"; rc=1; }
 python3 "$T/tests/receipt_read_test.py" "$T/lib" || { echo "❌ receipt_read_test.py"; rc=1; }
-timeout 600 php -d memory_limit=512M "$T/tests/receipt_batchA_test.php" "$T/site" "$T/lib" || { echo "❌ receipt_batchA_test.php"; rc=1; }
+timeout 600 php -d date.timezone=Asia/Taipei -d memory_limit=512M "$T/tests/receipt_batchA_test.php" "$T/site" "$T/lib" || { echo "❌ receipt_batchA_test.php"; rc=1; }
 # fpm_probe：在 php-fpm 環境（不是命令列）跑 /addr/ 的程序控制。沙箱裡起一個私有 php-fpm，
 # 池設定取自這一版的 deploy/it-ccra-addr-fpm.conf（去掉 user／group，非 root 不能切身分），socket 在私有 /run/php。
 F="$T/.fpm"; mkdir -p "$F" /var/lib/it-ccra/fpmprobe /var/lib/it-ccra/addr-tmp/.upload
