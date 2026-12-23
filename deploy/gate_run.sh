@@ -20,6 +20,8 @@
 #    所以 W 必須確認是本次在 $G/work 底下新建的目錄才往下走、才註冊清理；之後每一步失敗都中止（退出 78）。
 #    隔離測試：tests/gate_run_prep_test.sh（替身命令，不碰主機）
 set -u
+# hIFmYuhG：CI 專用的略過開關不得進閘門。這裡清一次，systemd-run 再加 UnsetEnvironment（擋 systemd 管理器全域環境帶進來的）
+unset ITCCRA_CI
 G=/var/lib/itccra-gate
 LOCK=/run/itccra-gate.lock
 fail() { echo "$1，不跑測試、不放行" >&2; exit 78; }
@@ -63,7 +65,7 @@ systemd-run --quiet --wait --pipe --collect --service-type=exec \
     -p "BindReadOnlyPaths=$A:/opt/addr-tool" \
     -p "ReadWritePaths=$W /var/lib/it-ccra /run/php" \
     -p "InaccessiblePaths=-/etc/relief -/etc/esign -/etc/glpi -/etc/zabbix -/etc/it-ccra -/etc/ssl/private -/etc/cloudflared -/etc/postgresql -/etc/mysql -/etc/glpi-agent -/etc/nginx -/etc/systemd/system -/etc/cloud" \
-    -p Environment=ITCCRA_GATE=1 -p RuntimeMaxSec=1500 \
+    -p Environment=ITCCRA_GATE=1 -p UnsetEnvironment=ITCCRA_CI -p RuntimeMaxSec=1500 \
     sh "$W/t/$( [ $MODE = probe ] && echo tests/gate_probe.sh || echo deploy/run_tests.sh )" "$W/t" >> "$LOG" 2>&1
 rc=$?
 echo "閘門結束 $(date '+%F %T') rc=$rc" >> "$LOG" \

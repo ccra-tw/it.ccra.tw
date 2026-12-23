@@ -4,4 +4,6 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# hIFmYuhG：部署流程一律不帶 CI 專用的略過開關（deploy.sh、gate_run.sh 內也各清一次）
+UnsetEnvironment=ITCCRA_CI
 ExecStart=/opt/it.ccra.tw/deploy/deploy.sh

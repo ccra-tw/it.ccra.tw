@@ -21,6 +21,7 @@ for c in cp install chown chmod rm python3 systemd-run flock; do
     cat > "$T/bin/$c" <<EOF
 #!/bin/sh
 echo "$c \$*" >> "$T/ops.log"
+[ "$c" = systemd-run ] && echo "envci \${ITCCRA_CI-unset}" >> "$T/ops.log"   # hIFmYuhG：呼叫 systemd-run 時環境裡不可有 ITCCRA_CI
 [ "$c" = systemd-run ] && [ "\${STUB_BREAK_LOG:-0}" = 1 ] && { /bin/rm -f "$T/run.log"; /bin/mkdir "$T/run.log"; }
 eval "f=\\\${STUB_FAIL_$(echo $c | tr -- - _):-0}"
 [ "\$f" = 1 ] && exit 1
@@ -89,5 +90,8 @@ run "改寫測試庫連線失敗"    78 py_fail_check MKTEMP_MODE=ok STUB_FAIL_p
 run "全部成功（沙箱回 0）"  0 ok_check MKTEMP_MODE=ok
 run "全部成功（沙箱回 1）"  1 ok_check MKTEMP_MODE=ok STUB_FAIL_systemd_run=1
 run "沙箱回 0 但結束紀錄寫不進去" 78 ok_check MKTEMP_MODE=ok STUB_BREAK_LOG=1
+# hIFmYuhG：呼叫端帶 ITCCRA_CI=1 進來，gate_run.sh 要自己清掉，且 systemd-run 一定帶 UnsetEnvironment=ITCCRA_CI
+ci_check() { ok_check && grep -qx 'envci unset' "$T/ops.log" && grep -qE '^systemd-run .* -p UnsetEnvironment=ITCCRA_CI( |$)' "$T/ops.log"; }
+run "呼叫端帶 ITCCRA_CI=1：清除並加 UnsetEnvironment" 0 ci_check MKTEMP_MODE=ok ITCCRA_CI=1
 echo "gate_run 準備階段隔離測試：通過 $pass、失敗 $failn"
 [ "$failn" = 0 ]
