@@ -17,9 +17,9 @@ const TABLES = ['reg', 'pending', 'email_claim', 'audit', 'notify_event', 'notif
 
 $d = itdb(BACKUP_LOGIN_SCHEMA);
 $schema = (string)$d->query('SELECT current_schema()')->fetchColumn();
-if (!str_ends_with($schema, '_test')) { echo "❌ 不在測試 schema（$schema），停止\n"; exit(2); }
+if (!str_ends_with($schema, '_test')) { echo "❌ 不在測試 schema（{$schema}），停止\n"; exit(2); }
 
-echo "從零建表（$schema）\n";
+echo "從零建表（{$schema}）\n";
 $d->exec('DROP TABLE IF EXISTS notify_delivery, notify_event, audit, email_claim, pending, reg CASCADE');
 backup_login_migrate($d);
 $have = $d->query("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN);
