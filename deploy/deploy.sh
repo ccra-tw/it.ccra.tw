@@ -26,7 +26,7 @@ git show "${RCPT_BASELINE_REF:-eaef8b2}:site/receipt/print.php" > "$T/site/recei
 S=$(git rev-parse --short "$NEW")
 # >>> 閘門判定（tests/deploy_gate_test.sh 逐字取這兩個標記之間的程式來測，改這段要讓測試跟著過）
 # hIFmYuhG（NR77Csvk 審查建議）：①閘門一律不帶 ITCCRA_CI（CI 專用略過開關；本支、gate_run.sh、systemd 單元三處都清）
-# ②gate_run.sh 回 0 之後，再用 HEAD 的 deploy/gate_verdict.sh 判讀紀錄：有「CI 略過」、沒有「全套測試通過」、
+# ②gate_run.sh 回 0 之後，再用 HEAD 的 deploy/gate_verdict.sh 判讀紀錄：有略過標記行（行首「⚠️ CI 略過」）、沒有「全套測試通過」、
 #   結束行不是 rc=0 都不部署。判讀程式不存在或沒有輸出也不部署（fail closed）。
 unset ITCCRA_CI
 REASON=

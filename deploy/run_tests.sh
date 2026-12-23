@@ -34,6 +34,7 @@ done
 php -d date.timezone=Asia/Taipei "$T/tests/security_test.php" "$T/lib" || { echo "❌ security_test.php"; rc=1; }   # 戰情室資安頁（12/23 併入全套）
 sh "$T/tests/gate_run_prep_test.sh" || { echo "❌ gate_run_prep_test.sh"; rc=1; }   # 閘門準備階段（替身命令，不碰主機；大沈 c1ed681 複審）
 sh "$T/tests/deploy_gate_test.sh" || { echo "❌ deploy_gate_test.sh"; rc=1; }   # deploy.sh 閘門判定＋gate_verdict.sh（替身命令，不碰主機；hIFmYuhG）
+sh "$T/tests/gate_verdict_selflog_test.sh" || { echo "❌ gate_verdict_selflog_test.sh"; rc=1; }   # 判讀程式吃真實測試輸出的回歸測試（hIFmYuhG round4 M1）
 # 收據系統：原本只在送審前另外手動跑，12/09 起併進全套（MplBTsyx）
 php -d date.timezone=Asia/Taipei "$T/tests/receipt_test.php" "$T/lib" db || { echo "❌ receipt_test.php"; rc=1; }
 php -d date.timezone=Asia/Taipei "$T/tests/receipt_page_test.php" "$T/site" "$T/lib" || { echo "❌ receipt_page_test.php"; rc=1; }

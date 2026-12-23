@@ -2,7 +2,7 @@
 # deploy.sh「閘門判定」段與 deploy/gate_verdict.sh 的隔離測試（Planner hIFmYuhG；NR77Csvk 審查建議①②）。
 # 逐字取 deploy.sh 裡「# >>> 閘門判定」到「# <<< 閘門判定」之間的程式，換上假的 gate_run.sh（照指定內容寫紀錄、回指定退出碼）
 # 與替身 git／logger／sudo，在暫存目錄裡跑，驗證：
-#   ・CI 略過 → 拒絕；正常通過 → 放行；閘門失敗 → 拒絕；測試沒實際跑完／紀錄不完整／判讀程式不見 → 拒絕
+#   ・有略過標記行 → 拒絕；測試訊息中間提到同樣字樣 → 放行；正常通過 → 放行；閘門失敗 → 拒絕；測試沒實際跑完／紀錄不完整／判讀程式不見 → 拒絕
 #   ・呼叫端帶 ITCCRA_CI=1，傳到 gate_run.sh 時已被清掉
 #   ・it-ccra-deploy.service 有 UnsetEnvironment=ITCCRA_CI
 # 用法：sh tests/deploy_gate_test.sh（在 repo 任何位置；不需要 root、不碰主機；只用一個 mktemp -d 暫存區）
@@ -11,7 +11,8 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d) || { echo "測試自己建不了暫存區" >&2; exit 2; }
 trap 'rm -rf "$T"' EXIT
 pass=0; failn=0
-ok() { if [ "$1" = 0 ]; then pass=$((pass+1)); echo "PASS $2"; else failn=$((failn+1)); echo "FAIL $2"; fi; }
+# 每一行輸出也記到 self.out，結尾檢查：本支輸出會進閘門紀錄，不得出現判讀程式要擋的字樣（round4 M1）
+ok() { if [ "$1" = 0 ]; then pass=$((pass+1)); echo "PASS $2" | tee -a "$T/self.out"; else failn=$((failn+1)); echo "FAIL $2" | tee -a "$T/self.out"; fi; }
 
 # 取出判定段：開頭、結尾標記各剛好一個
 [ "$(grep -c '^# >>> 閘門判定' "$HERE/deploy/deploy.sh")" = 1 ] && [ "$(grep -c '^# <<< 閘門判定' "$HERE/deploy/deploy.sh")" = 1 ] \
@@ -62,6 +63,8 @@ printf '%s\n❌ receipt_test.php\n全套測試有失敗\n%s\n' "$HEAD_L" "$END1"
 printf '%s\n身分 itccra-gate；狀態目錄\n%s\n' "$HEAD_L" "$END0" > "$T/log_notrun"
 printf '%s\n全套測試通過\n' "$HEAD_L" > "$T/log_noend"
 printf '%s\n全套測試通過\n%s\n' "$HEAD_L" "$END1" > "$T/log_rc1end"
+# 字樣不在行首（例：別支測試的名稱提到它）→ 不是略過標記，不可擋（round4 M1 的原樣）
+printf '%s\nPASS 閘門回 0 但紀錄有「CI 略過」（addr_test）→ 拒絕（rc=1）\n全套測試通過\n%s\n' "$HEAD_L" "$END0" > "$T/log_midline"
 
 # run <名稱> <紀錄範本> <gate_run 退出碼> [環境變數…]；結果放 rc／out／ops.log
 run() {
@@ -76,36 +79,39 @@ rejected() { [ "$rc" != 0 ] && ! grep -qx REACHED "$T/out" && [ "$(cat "$T/gate/
     && [ ! -e "$T/gate/passed" ] && [ ! -e "$T/cand" ] && grep -q "^logger -t it-ccra-deploy .*$1.*未部署 0123456" "$T/ops.log"; }
 
 run "正常通過" "$T/log_pass" 0
-passed; ok $? "正常通過 → 放行（rc=$rc）"
-run "CI 略過 addr_test" "$T/log_ciskip" 0
-rejected 'CI 略過'; ok $? "閘門回 0 但紀錄有「CI 略過」（addr_test）→ 拒絕（rc=$rc）"
-run "CI 略過 receipt_page" "$T/log_ciskip2" 0
-rejected 'CI 略過'; ok $? "閘門回 0 但紀錄有「CI 略過」（receipt_page 兩項）→ 拒絕（rc=$rc）"
+passed; ok $? "正常通過 → 放行（rc=${rc}）"
+run "略過標記 addr_test" "$T/log_ciskip" 0
+rejected '有測試沒在閘門執行'; ok $? "閘門回 0 但紀錄有略過標記行（addr_test）→ 拒絕（rc=${rc}）"
+run "略過標記 receipt_page" "$T/log_ciskip2" 0
+rejected '有測試沒在閘門執行'; ok $? "閘門回 0 但紀錄有略過標記行（receipt_page 兩項，行首有空白）→ 拒絕（rc=${rc}）"
+run "字樣在行中" "$T/log_midline" 0
+passed; ok $? "略過字樣只出現在行中（別支測試的名稱）→ 放行（rc=${rc}）"
 run "閘門失敗" "$T/log_fail" 1
-rejected '測試失敗'; ok $? "閘門回 1 → 拒絕（rc=$rc）"
+rejected '測試失敗'; ok $? "閘門回 1 → 拒絕（rc=${rc}）"
 run "閘門 78" "$T/log_pass" 78
-rejected '測試失敗'; ok $? "閘門回 78（準備沙箱失敗），紀錄看起來正常也拒絕（rc=$rc）"
+rejected '測試失敗'; ok $? "閘門回 78（準備沙箱失敗），紀錄看起來正常也拒絕（rc=${rc}）"
 run "測試沒跑" "$T/log_notrun" 0
-rejected '沒有「全套測試通過」'; ok $? "閘門回 0 但沒有「全套測試通過」→ 拒絕（rc=$rc）"
+rejected '沒有「全套測試通過」'; ok $? "閘門回 0 但沒有「全套測試通過」→ 拒絕（rc=${rc}）"
 run "沒有結束行" "$T/log_noend" 0
-rejected '最後一行'; ok $? "閘門回 0 但紀錄沒有結束行 → 拒絕（rc=$rc）"
+rejected '最後一行'; ok $? "閘門回 0 但紀錄沒有結束行 → 拒絕（rc=${rc}）"
 run "結束行 rc=1" "$T/log_rc1end" 0
-rejected '最後一行'; ok $? "閘門回 0 但結束行是 rc=1 → 拒絕（rc=$rc）"
+rejected '最後一行'; ok $? "閘門回 0 但結束行是 rc=1 → 拒絕（rc=${rc}）"
 mv "$T/repo/deploy/gate_verdict.sh" "$T/verdict.bak"
 run "判讀程式不見" "$T/log_pass" 0
-rejected '閘門紀錄不合格'; ok $? "HEAD 沒有 gate_verdict.sh → 拒絕（rc=$rc）"
+rejected '閘門紀錄不合格'; ok $? "HEAD 沒有 gate_verdict.sh → 拒絕（rc=${rc}）"
 mv "$T/verdict.bak" "$T/repo/deploy/gate_verdict.sh"
 mv "$T/repo/deploy/gate_run.sh" "$T/gaterun.bak"
 run "執行器不見" "$T/log_pass" 0
-rejected '沒有閘門執行器'; ok $? "HEAD 沒有 gate_run.sh → 拒絕（rc=$rc）"
+rejected '沒有閘門執行器'; ok $? "HEAD 沒有 gate_run.sh → 拒絕（rc=${rc}）"
 mv "$T/gaterun.bak" "$T/repo/deploy/gate_run.sh"
 run "呼叫端帶 ITCCRA_CI" "$T/log_pass" 0 ITCCRA_CI=1
-passed && grep -qx 'gate_run ITCCRA_CI=unset' "$T/ops.log"; ok $? "呼叫端帶 ITCCRA_CI=1 → 傳到 gate_run.sh 時已清除（rc=$rc）"
+passed && grep -qx 'gate_run ITCCRA_CI=unset' "$T/ops.log"; ok $? "呼叫端帶 ITCCRA_CI=1 → 傳到 gate_run.sh 時已清除（rc=${rc}）"
 grep -qx 'UnsetEnvironment=ITCCRA_CI' "$HERE/deploy/it-ccra-deploy.service"; ok $? "it-ccra-deploy.service 有 UnsetEnvironment=ITCCRA_CI"
 
 # 判讀程式單獨：沒給檔名、檔案不存在都回 1 並印原因
 o=$(sh "$HERE/deploy/gate_verdict.sh" 2>&1); r=$?; [ $r = 1 ] && [ -n "$o" ]; ok $? "gate_verdict.sh 沒給紀錄檔 → 回 1 並印原因"
 o=$(sh "$HERE/deploy/gate_verdict.sh" "$T/nope.log" 2>&1); r=$?; [ $r = 1 ] && [ -n "$o" ]; ok $? "gate_verdict.sh 紀錄檔不存在 → 回 1 並印原因"
 
+! grep -qF 'CI 略過' "$T/self.out"; ok $? "本支輸出沒有判讀程式要擋的字樣"
 echo "部署閘門判定隔離測試：通過 $pass、失敗 $failn"
 [ "$failn" = 0 ]
