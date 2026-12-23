@@ -1,0 +1,59 @@
+# review/* 分支與送往 main 的 PR 自動跑全套測試（Planner NR77Csvk，MplBTsyx 第②項）。
+# 跑的是部署閘門同一份 deploy/run_tests.sh（入口 tests/ci_run.sh）。不用任何 secrets、不連任何主機；
+# 資料庫是這次 runner 的拋棄式 PostgreSQL 服務容器，帳密只寫在本檔、只給這個容器用。
+name: review-tests
+on:
+  push:
+    branches: ['review/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: review-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci_admin
+          POSTGRES_PASSWORD: ci-throwaway-admin
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci_admin"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGDATABASE: itccra_gate
+      PGUSER: itccra_gate
+      PGPASSWORD: ci-throwaway
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 收據補印基準要取舊提交的 site/receipt/print.php
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_pgsql, pgsql, mbstring, curl, openssl, pcntl, posix
+          coverage: none
+          tools: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python 套件
+        run: python3 -m pip install --quiet openpyxl
+      - name: 測試庫（非超級使用者，比照閘門的 itccra_gate）
+        env:
+          PGUSER: ci_admin
+          PGPASSWORD: ci-throwaway-admin
+          PGDATABASE: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "CREATE ROLE itccra_gate LOGIN PASSWORD 'ci-throwaway'"
+          psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE itccra_gate OWNER itccra_gate"
+      - name: 全套測試（deploy/run_tests.sh）
+        run: sh tests/ci_run.sh

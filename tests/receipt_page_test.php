@@ -109,11 +109,20 @@ ok(str_contains(req($E, ['a' => 'batch', 'id' => $bid]), '與進貨單總數相�
 echo "匯入（平台原始檔，經地址整理程式）\n";
 req($E, ['a' => 'new'], 'POST', ['csrf' => $csrf($E), 'do' => 'save_batch', 'source' => '家庭雲端', 'in_date' => '115/09/20', 'items' => 'F01,生活用品,2,箱,100']);
 $b3 = (int)$d->query('SELECT max(id) FROM batch')->fetchColumn();
-xlsx($tmp, [['平台訂單編號', '收件人', '電話', '地址', '商品', '數量'], ['F-1', '林測試', '0911', '新北市永和區保生路1號', '生活用品', 1], ['F-2', '無名', '', '無名', '生活用品', 1]]);
+// GitHub Actions（ITCCRA_CI=1）沒有主機的地址整理工具 /opt/addr-tool：改匯入已整理格式的同兩筆，地址整理兩項略過並印出，
+// 後面食字軌列印照樣驗。部署閘門沒有 ITCCRA_CI、工具一定在，照舊走原始檔＋地址整理（NR77Csvk）
+$ciNoAddr = getenv('ITCCRA_CI') === '1' && !is_file('/opt/addr-tool/tools/build.py');
+if ($ciNoAddr) xlsx($tmp, [['訂單編號', '收件人', '送貨地點', '商品', '訂單數量', 'zip', 'city', 'address', '收據'], ['F-1', '林測試', 'x', '生活用品', 1, '234', '新北市永和區', '保生路1號', 'Y'], ['F-2', '無名', '', '生活用品', 1, '', '', '無名', 'N']]);
+else xlsx($tmp, [['平台訂單編號', '收件人', '電話', '地址', '商品', '數量'], ['F-1', '林測試', '0911', '新北市永和區保生路1號', '生活用品', 1], ['F-2', '無名', '', '無名', '生活用品', 1]]);
 $o = req($E, ['a' => 'batch', 'id' => $b3], 'POST', ['csrf' => $csrf($E), 'do' => 'import'], ['file' => ['name' => 'raw.xlsx', 'tmp_name' => $tmp, 'error' => 0]]);
 $r3 = $d->query("SELECT order_no, zip, city, send FROM donation WHERE batch_id=$b3 ORDER BY row_no")->fetchAll(PDO::FETCH_ASSOC);
-ok(count($r3) === 2 && $r3[0]['zip'] === '234' && str_contains($r3[0]['city'], '永和'), '原始檔經地址整理：補上郵遞區號與縣市區' . (count($r3) ? '' : '：' . substr(strip_tags($o), 0, 300)));
-ok(count($r3) === 2 && $r3[1]['send'] === false, '「無名」照整理規則判為不寄');
+if ($ciNoAddr) {
+    echo "  ⚠️ CI 略過：原始檔經地址整理、「無名」判為不寄（需要 /opt/addr-tool，部署閘門照跑）\n";
+    ok(count($r3) === 2, '（CI）已整理格式匯入兩筆，供後面食字軌列印驗證' . (count($r3) ? '' : '：' . substr(strip_tags($o), 0, 300)));
+} else {
+    ok(count($r3) === 2 && $r3[0]['zip'] === '234' && str_contains($r3[0]['city'], '永和'), '原始檔經地址整理：補上郵遞區號與縣市區' . (count($r3) ? '' : '：' . substr(strip_tags($o), 0, 300)));
+    ok(count($r3) === 2 && $r3[1]['send'] === false, '「無名」照整理規則判為不寄');
+}
 ok($d->query("SELECT track FROM batch WHERE id=$b3")->fetchColumn() === '食', '家庭雲端自動帶食字軌');
 
 echo "追加匯入（11/23 繁英：一張進貨單兩個月份的檔）\n";
