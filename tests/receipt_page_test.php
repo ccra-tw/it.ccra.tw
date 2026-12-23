@@ -112,7 +112,7 @@ $b3 = (int)$d->query('SELECT max(id) FROM batch')->fetchColumn();
 // GitHub Actions（ITCCRA_CI=1）沒有主機的地址整理工具 /opt/addr-tool：改匯入已整理格式的同兩筆，地址整理兩項略過並印出，
 // 後面食字軌列印照樣驗。部署閘門沒有 ITCCRA_CI、工具一定在，照舊走原始檔＋地址整理（NR77Csvk）
 $ciNoAddr = getenv('ITCCRA_CI') === '1' && !is_file('/opt/addr-tool/tools/build.py');
-if ($ciNoAddr) xlsx($tmp, [['訂單編號', '收件人', '送貨地點', '訂單數量', 'zip', 'city', 'address', '收據'], ['F-1', '林測試', 'x', 1, '234', '新北市永和區', '保生路1號', 'Y'], ['F-2', '無名', '', 1, '', '', '無名', 'N']]);
+if ($ciNoAddr) xlsx($tmp, [['訂單編號', '收件人', '送貨地點', '商品', '訂單數量', 'zip', 'city', 'address', '收據'], ['F-1', '林測試', 'x', '生活用品', 1, '234', '新北市永和區', '保生路1號', 'Y'], ['F-2', '無名', '', '生活用品', 1, '', '', '無名', 'N']]);
 else xlsx($tmp, [['平台訂單編號', '收件人', '電話', '地址', '商品', '數量'], ['F-1', '林測試', '0911', '新北市永和區保生路1號', '生活用品', 1], ['F-2', '無名', '', '無名', '生活用品', 1]]);
 $o = req($E, ['a' => 'batch', 'id' => $b3], 'POST', ['csrf' => $csrf($E), 'do' => 'import'], ['file' => ['name' => 'raw.xlsx', 'tmp_name' => $tmp, 'error' => 0]]);
 $r3 = $d->query("SELECT order_no, zip, city, send FROM donation WHERE batch_id=$b3 ORDER BY row_no")->fetchAll(PDO::FETCH_ASSOC);
