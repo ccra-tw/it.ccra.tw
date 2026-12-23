@@ -9,7 +9,8 @@ require '/var/www/it-lib/zabbix.php';
 require '/var/www/it-lib/graph.php';   // 主任有約取消時撤回行事曆邀請（同 /meet/ 那支的專用 App，只有行事曆權限）
 require '/var/www/it-lib/svc_apply.php';   // 資訊服務申請（v2.0 單一入口，GitHub #7）
 require '/var/www/it-lib/survey.php';   // 軟體與系統使用調查（專屬連結免登入，統計只在戰情室，熊哥 10-16）
-require '/var/www/it-lib/hostlog.php';   // 主機操作紀錄（熊哥 11-03：每次主機操作都要留紀錄，設備監控展開看得到最近幾筆）
+require '/var/www/it-lib/hostlog.php';
+require '/var/www/it-lib/siteservices.php';   // 網站服務總表：設備監控網站列後面的 動線／ER／泳道（資訊主任 12-24）   // 主機操作紀錄（熊哥 11-03：每次主機操作都要留紀錄，設備監控展開看得到最近幾筆）
 $id = access_identity();
 $email = strtolower($id['email']);
 if (!is_it_staff($email)) { http_response_code(403); exit('戰情室只開放給資訊部帳號。'); }
@@ -255,6 +256,7 @@ $zbHosts = array_values(array_filter($zh, fn($x) => !$isNet($x)));
 $zbNet = array_values(array_filter($zh, $isNet));
 $zbBad = count(array_filter($zh, fn($x) => $x['avail'] !== 1 || $x['problems']));
 [$zbSites, $zbSitesAt] = zbx_sites();   // 熊哥 11-02：主機展開看得到上面的網站
+[$svcSites] = sitesvc_data();   // 網站盤點索引；讀不到是 null，網站列就不加連結（訊息在 sites.php 顯示）
 // 主機操作紀錄：各主機最新 5 筆，以 Zabbix 主機技術名稱（host）對 hostlog.entry.host，不分大小寫（熊哥 11-03）
 // 只用 Zabbix 技術名稱（host）對應；舊版快取沒有這欄的主機列不比對，避免拿顯示名稱查錯主機（大沈 11-25）
 try { $zbLogs = hostlog_latest_by_host(array_values(array_filter(array_map(fn($x) => (string)($x['host'] ?? ''), $zh), 'strlen')), 5); }
@@ -353,6 +355,7 @@ details.zh summary .zsub .no{overflow-wrap:anywhere}
 details.zh.badh summary .dot{background:var(--red)}
 details.zh .zsites{margin:6px 0 0 17px;padding:0;list-style:none;font-size:13px}
 details.zh .zsites a{color:var(--teal);word-break:break-all}
+details.zh .zsites .svc-links{margin-left:6px;font-size:12px;white-space:nowrap}details.zh .zsites .svc-links a{margin-right:4px;word-break:normal}
 .hostsum{margin:8px 0 0;font-size:15px}
 .hostsum b{font-size:22px;font-weight:900}
 .hostsum b.red{color:var(--red)}
@@ -504,6 +507,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <div class="sec" style="margin:0"><h2>🛡️ 資安戰情</h2><small>設備告警、Cloudflare 擋下、各主機未結資安問題、備份 →</small></div>
   </a>
 
+  <a class="box hostbox" href="sites.php" id="sitesvc">
+    <div class="sec" style="margin:0"><h2>🌐 網站服務總表</h2><small>每個網站的所在主機、動線／ER／泳道、盤點進度、資安件數 →</small></div>
+  </a>
+
   <a class="box hostbox" href="systems.php" id="systems">
     <div class="sec" style="margin:0"><h2>🚀 已上線系統</h2><small>查看已上線系統 →</small></div>
   </a>
@@ -537,7 +544,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
             <p class="meta" style="margin:4px 0 0 17px"><?= !empty($x['ping_only']) ? '只做 ping 監控' : 'CPU ' . pct($x['cpu']) . '　記憶體 ' . pct($x['mem']) . '　磁碟 ' . pct($x['disk']) ?></p>
             <?php if ($sys = zbx_sysline($x)): ?><p class="meta zsys" style="margin:2px 0 0 17px">系統：<?= h($sys) ?></p><?php endif; ?>
             <?php if (!empty($x['desc'])): ?><p class="meta zdesc" style="margin:2px 0 0 17px">說明：<?= h($x['desc']) ?></p><?php endif; ?>
-            <?php if ($sites): ?><ul class="zsites"><?php foreach ($sites as $s): ?><li><a href="https://<?= h($s) ?>" target="_blank" rel="noopener"><?= h($s) ?></a></li><?php endforeach; ?></ul><?php endif; ?>
+            <?php if ($sites): ?><ul class="zsites"><?php foreach ($sites as $s): ?><li><a href="https://<?= h($s) ?>" target="_blank" rel="noopener"><?= h($s) ?></a><?php $sk = sitesvc_key($s); echo sitesvc_links($sk !== '' ? ($svcSites[$sk] ?? null) : null, $sk); ?></li><?php endforeach; ?></ul><?php endif; ?>
             <?php $hk = trim((string)($x['host'] ?? '')); $logs = $hk === '' ? [] : ($zbLogs[strtolower($hk)] ?? []); ?>
             <?php if ($hk === ''): ?><p class="meta" style="margin:6px 0 0 17px">最近操作：暫時無法對應這台的操作紀錄（監控資料尚未更新），請稍後重新整理，或到<a href="hostlog.php">主機操作紀錄</a>查詢。</p>
             <?php else: ?>
