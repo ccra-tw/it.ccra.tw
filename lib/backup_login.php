@@ -11,6 +11,9 @@
 //
 // 約定（後續項目都靠這些，資料表層先擋住）：
 //   ・信箱、協會帳號一律存小寫且不含頭尾空白（CHECK）——否則 A@x 與 a@x 會被當成兩個信箱，email_claim 的唯一性就破了。
+//   ・信箱、協會帳號只收 ASCII 可見字元（0x21～0x7E）、剛好一個 @、長度 ≤ 254（CHECK）。btrim() 預設只去一般空格，
+//     Tab、換行、其他控制字元、全形空白都要另外擋：寫入端先過 backup_login_clean_address()，資料表 CHECK 是最後一道。
+//     （大沈 12/24 審查：控制字元進了信箱欄位，寄通知時就是標頭注入的入口。）
 //   ・一個帳號同時最多一筆 active 占用、一筆 pending 占用（UNIQUE (upn, kind)）。
 //   ・pending 占用一定有到期時間、active 占用一定沒有（CHECK）。
 //   ・錯碼次數 0～5（CHECK；確認時以條件式 UPDATE attempts < 5 計次）。
@@ -18,6 +21,31 @@
 require_once __DIR__ . '/db.php';
 
 const BACKUP_LOGIN_SCHEMA = 'backup_login';
+
+/**
+ * 寫入前驗信箱／協會帳號格式，回傳正規化後的值（小寫）；不合格回 null。
+ * 只去掉頭尾的一般空格（使用者複製貼上常帶）；Tab、CR、LF、NUL 等控制字元、全形空白、任何非 ASCII 字元
+ * 不論在哪個位置一律拒收，不默默修掉——修掉等於替輸入背書，而這些字元出現本身就是異常。
+ * 規則與資料表 CHECK 相同：0x21～0x7E、剛好一個 @、兩邊非空、網域含「.」且不在頭尾、總長 ≤ 254。
+ * PLAN 第 2 項起所有寫入 reg／pending／email_claim 的路徑都要先過這支（或 backup_login_require_address()）。
+ */
+function backup_login_clean_address(string $raw): ?string {
+    $v = trim($raw, ' ');
+    if ($v === '' || strlen($v) > 254) return null;
+    if (!preg_match('/\A[\x21-\x7e]+\z/', $v)) return null;          // 控制字元、空白（含 Tab／換行）、非 ASCII 都在這裡被擋
+    if (substr_count($v, '@') !== 1) return null;
+    [$local, $domain] = explode('@', $v);
+    if ($local === '' || $domain === '') return null;
+    if (strpos($domain, '.') === false || $domain[0] === '.' || substr($domain, -1) === '.' || str_contains($domain, '..')) return null;
+    return strtolower($v);
+}
+
+/** 同上，不合格丟 InvalidArgumentException（訊息不含輸入原文，避免把控制字元帶進日誌）。 */
+function backup_login_require_address(string $raw): string {
+    $v = backup_login_clean_address($raw);
+    if ($v === null) throw new InvalidArgumentException('信箱格式不符');
+    return $v;
+}
 
 /** 取資料庫連線；本行程第一次取用時跑一次 migration。 */
 function backup_login_db(): PDO {
@@ -38,8 +66,8 @@ function backup_login_migrate(PDO $d): void {
     try {
         $d->query("SELECT pg_advisory_xact_lock(hashtext('itccra.backup_login.migrate'))");
         $d->exec('CREATE TABLE IF NOT EXISTS reg (
-            upn            TEXT PRIMARY KEY CHECK (upn = lower(btrim(upn)) AND upn <> \'\'),
-            private_email  TEXT NOT NULL UNIQUE CHECK (private_email = lower(btrim(private_email)) AND private_email LIKE \'%_@_%\'),
+            upn            TEXT PRIMARY KEY CHECK (upn = lower(btrim(upn)) AND upn ~ \'^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+$\' AND length(upn) <= 254),
+            private_email  TEXT NOT NULL UNIQUE CHECK (private_email = lower(btrim(private_email)) AND private_email LIKE \'%_@_%\' AND private_email ~ \'^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+$\' AND length(private_email) <= 254),
             version        INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
             synced_version INTEGER NOT NULL DEFAULT 0 CHECK (synced_version >= 0 AND synced_version <= version),
             synced_at      TIMESTAMPTZ,
@@ -53,15 +81,15 @@ function backup_login_migrate(PDO $d): void {
             CHECK ((status = \'left\') = (left_at IS NOT NULL)),
             CHECK (m365_ever_ok = (m365_ok_at IS NOT NULL)))');
         $d->exec('CREATE TABLE IF NOT EXISTS pending (
-            upn        TEXT PRIMARY KEY CHECK (upn = lower(btrim(upn)) AND upn <> \'\'),
-            new_email  TEXT NOT NULL UNIQUE CHECK (new_email = lower(btrim(new_email)) AND new_email LIKE \'%_@_%\'),
+            upn        TEXT PRIMARY KEY CHECK (upn = lower(btrim(upn)) AND upn ~ \'^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+$\' AND length(upn) <= 254),
+            new_email  TEXT NOT NULL UNIQUE CHECK (new_email = lower(btrim(new_email)) AND new_email LIKE \'%_@_%\' AND new_email ~ \'^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+$\' AND length(new_email) <= 254),
             code_hash  TEXT NOT NULL CHECK (code_hash ~ \'^[0-9a-f]{64}$\'),
             expires    TIMESTAMPTZ NOT NULL,
             attempts   INTEGER NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
             issued_at  TIMESTAMPTZ NOT NULL DEFAULT now())');
         $d->exec('CREATE TABLE IF NOT EXISTS email_claim (
-            email    TEXT PRIMARY KEY CHECK (email = lower(btrim(email)) AND email LIKE \'%_@_%\'),
-            upn      TEXT NOT NULL CHECK (upn = lower(btrim(upn)) AND upn <> \'\'),
+            email    TEXT PRIMARY KEY CHECK (email = lower(btrim(email)) AND email LIKE \'%_@_%\' AND email ~ \'^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+$\' AND length(email) <= 254),
+            upn      TEXT NOT NULL CHECK (upn = lower(btrim(upn)) AND upn ~ \'^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+$\' AND length(upn) <= 254),
             kind     TEXT NOT NULL CHECK (kind IN (\'active\', \'pending\')),
             expires  TIMESTAMPTZ,
             CHECK ((kind = \'pending\') = (expires IS NOT NULL)),

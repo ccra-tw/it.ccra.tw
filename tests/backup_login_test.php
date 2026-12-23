@@ -48,7 +48,33 @@ ok(!$d->inTransaction(), 'migration 結束後沒有殘留交易');
 backup_login_db(); backup_login_db();
 ok(true, 'backup_login_db() 取兩次正常');
 
+echo "寫入前格式驗證（backup_login_clean_address，大沈 12/24）\n";
+ok(backup_login_clean_address('A.Private@Example.org') === 'a.private@example.org', '正常信箱轉小寫');
+ok(backup_login_clean_address('  a@example.org ') === 'a@example.org', '頭尾一般空格去掉');
+$bad = [
+    "a@example.org\t" => '結尾 Tab', "\ta@example.org" => '開頭 Tab', "a\t@example.org" => '中間 Tab',
+    "a@example.org\n" => '結尾 LF', "a@example.org\r\n" => '結尾 CRLF', "a@exa\rmple.org" => '中間 CR',
+    "a@example.org\nBcc: x@evil.example" => '換行接標頭（標頭注入）', "a@example.org\0" => 'NUL',
+    "a@example.org\x0b" => '垂直定位 VT', "a@example.org\x7f" => 'DEL', "a@example.org\u{3000}" => '全形空白',
+    "a@example.org\u{a0}" => '不換行空白 NBSP', "a@example.org\u{200b}" => '零寬空白', "a b@example.org" => '中間一般空格',
+    "a@例子.org" => '非 ASCII 網域', '' => '空字串', '   ' => '只有空格', 'not-an-email' => '沒有 @', 'a@@example.org' => '兩個 @',
+    '@example.org' => '@ 前空', 'a@' => '@ 後空', 'a@localhost' => '網域沒有點', 'a@.example.org' => '網域點開頭',
+    'a@example.org.' => '網域點結尾', 'a@example..org' => '網域連續點', str_repeat('a', 250) . '@x.org' => '超過 254 字',
+];
+foreach ($bad as $in => $why) ok(backup_login_clean_address((string)$in) === null, "拒收：$why");
+$thrown = null; try { backup_login_require_address("a@example.org\n"); } catch (InvalidArgumentException $e) { $thrown = $e->getMessage(); }
+ok($thrown !== null && !str_contains($thrown, "\n") && !str_contains($thrown, 'example'), 'require 版丟例外，訊息不含輸入原文');
+
 $d->beginTransaction();   // 以下約束測試全在一個交易裡，最後回滾
+
+echo "資料表層也擋控制字元（寫入端漏驗時的最後一道）\n";
+foreach (["b@example.org\t" => 'Tab', "b@example.org\n" => 'LF', "b@exa\rmple.org" => 'CR', "b@example.org\x0b" => 'VT',
+          "b@example.org\u{3000}" => '全形空白', "b@例子.org" => '非 ASCII', 'b@@example.org' => '兩個 @'] as $em => $why) {
+    ok(sqlstate($d, "INSERT INTO email_claim (email, upn, kind) VALUES (?, ?, 'active')", [$em, $B]) === '23514', "email_claim 信箱含$why → 23514");
+}
+ok(sqlstate($d, "INSERT INTO reg (upn, private_email) VALUES (?, 'x@example.org')", ["tester.b@ccra.example\n"]) === '23514', 'reg upn 結尾換行 → 23514');
+ok(sqlstate($d, "INSERT INTO reg (upn, private_email) VALUES (?, ?)", [$B, "x@example.org\t"]) === '23514', 'reg 私人信箱結尾 Tab → 23514');
+ok(sqlstate($d, "INSERT INTO pending (upn, new_email, code_hash, expires) VALUES (?, ?, ?, now())", [$B, "x\n@example.org", str_repeat('0', 64)]) === '23514', 'pending 新信箱含換行 → 23514');
 
 echo "email_claim 占用\n";
 ok(sqlstate($d, "INSERT INTO email_claim (email, upn, kind, expires) VALUES ('a.private@example.org', ?, 'pending', now() + interval '15 minutes')", [$B]) === '23505', '別人占同一信箱（主鍵）→ 23505');
@@ -105,6 +131,23 @@ ok(sqlstate($d, "UPDATE notify_delivery SET status = 'delivered', delivered_at =
    && (string)$d->query("SELECT status FROM notify_delivery WHERE event_id = '$ev' AND destination = 'it_channel'")->fetchColumn() === 'pending', '一個目的地送達不影響另一個');
 $d->exec("DELETE FROM notify_event WHERE event_id = '$ev'");
 ok((int)$d->query("SELECT count(*) FROM notify_delivery WHERE event_id = '$ev'")->fetchColumn() === 0, '刪事件連帶刪送達紀錄');
+
+echo "換信箱：同一交易先釋舊 active 再把 pending 轉 active，失敗整筆回滾（schema 層驗證；實際寫入程式在 PLAN 第 2 項）\n";
+// 此時 A 有 active a.private@example.org、pending b@example.org（上面「可以並存」那筆）
+$claims = fn() => $d->query("SELECT kind || ':' || email FROM email_claim WHERE upn = '$A' ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN);
+$orig = $claims();
+ok($orig === ['active:a.private@example.org', 'pending:b@example.org'], '起始：舊 active＋新 pending');
+ok(sqlstate($d, "UPDATE email_claim SET kind = 'active', expires = NULL WHERE upn = ? AND kind = 'pending'", [$A]) === '23505', '順序反了（先轉新再釋舊）→ 23505，不會出現兩筆 active');
+$d->exec('SAVEPOINT swap_fail');
+$d->prepare("DELETE FROM email_claim WHERE upn = ? AND kind = 'active'")->execute([$A]);
+$st = sqlstate($d, "UPDATE email_claim SET kind = 'active' WHERE upn = ? AND kind = 'pending'", [$A]);   // 故意漏清 expires → CHECK 失敗
+$d->exec('ROLLBACK TO SAVEPOINT swap_fail');
+ok($st === '23514' && $claims() === $orig, '釋舊後轉新失敗 → 整段回滾，舊 active 還在、信箱沒被放出去');
+$d->exec('SAVEPOINT swap_ok');
+$d->prepare("DELETE FROM email_claim WHERE upn = ? AND kind = 'active'")->execute([$A]);
+$st = sqlstate($d, "UPDATE email_claim SET kind = 'active', expires = NULL WHERE upn = ? AND kind = 'pending'", [$A]);
+ok($st === null && $claims() === ['active:b@example.org'], '正確順序：只剩新信箱一筆 active');
+$d->exec('ROLLBACK TO SAVEPOINT swap_ok');
 
 $d->rollBack();
 ok((int)$d->query('SELECT count(*) FROM reg')->fetchColumn() === 1, '約束測試全部回滾，只剩重跑前那一筆');
