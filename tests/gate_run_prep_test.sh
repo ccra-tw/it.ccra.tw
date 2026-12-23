@@ -58,9 +58,9 @@ run() {  # run <名稱> <預期退出碼> <ops 檢查函式> [環境變數…]
     env PATH="$T/bin:/usr/bin:/bin" "$@" sh "$T/gate_run.sh" "$T/src" "$T/run.log" 2> "$T/err" > /dev/null
     rc=$?
     if [ "$rc" = "$want" ] && $check; then
-        pass=$((pass+1)); echo "PASS $name rc=$rc｜$(head -c 160 "$T/err" | tr '\n' ' ')"
+        pass=$((pass+1)); echo "PASS $name rc=${rc}｜$(head -c 160 "$T/err" | tr '\n' ' ')"
     else
-        failn=$((failn+1)); echo "FAIL $name rc=$rc（預期 $want）"; sed 's/^/   ops: /' "$T/ops.log"; sed 's/^/   err: /' "$T/err"
+        failn=$((failn+1)); echo "FAIL $name rc=${rc}（預期 $want）"; sed 's/^/   ops: /' "$T/ops.log"; sed 's/^/   err: /' "$T/err"
     fi
 }
 # 零操作：ops.log 只能有 id／flock／mktemp
