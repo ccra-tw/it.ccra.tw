@@ -159,8 +159,11 @@ function sitesvc_image_path(?array $svc, $site, $file, ?string $dir = null): ?st
     $listed = false;
     foreach (array_keys(SITESVC_KINDS) as $k) foreach ($svc[$site][$k] as $it) if ($it['file'] === $file) $listed = true;
     if (!$listed) return null;
-    $base = realpath(($dir ?? sitesvc_path('dir')) . '/' . $site);
-    if ($base === false) return null;
+    // 核准根目錄先解析：網站資料夾本身若是符號連結、解析後跑出根目錄，一律拒絕（大沈 12/24 審查）
+    $root = realpath($dir ?? sitesvc_path('dir'));
+    if ($root === false) return null;
+    $base = realpath($root . '/' . $site);
+    if ($base === false || !str_starts_with($base, $root . DIRECTORY_SEPARATOR)) return null;
     $p = realpath($base . '/' . $file);
     if ($p === false || !str_starts_with($p, $base . DIRECTORY_SEPARATOR) || !is_file($p) || !is_readable($p)) return null;
     $fh = @fopen($p, 'rb');

@@ -9,8 +9,8 @@ require '/var/www/it-lib/zabbix.php';
 require '/var/www/it-lib/graph.php';   // 主任有約取消時撤回行事曆邀請（同 /meet/ 那支的專用 App，只有行事曆權限）
 require '/var/www/it-lib/svc_apply.php';   // 資訊服務申請（v2.0 單一入口，GitHub #7）
 require '/var/www/it-lib/survey.php';   // 軟體與系統使用調查（專屬連結免登入，統計只在戰情室，熊哥 10-16）
-require '/var/www/it-lib/hostlog.php';
-require '/var/www/it-lib/siteservices.php';   // 網站服務總表：設備監控網站列後面的 動線／ER／泳道（資訊主任 12-24）   // 主機操作紀錄（熊哥 11-03：每次主機操作都要留紀錄，設備監控展開看得到最近幾筆）
+require '/var/www/it-lib/hostlog.php';   // 主機操作紀錄（熊哥 11-03：每次主機操作都要留紀錄，設備監控展開看得到最近幾筆）
+require '/var/www/it-lib/siteservices.php';   // 網站服務總表：設備監控網站列後面的 動線／ER／泳道（資訊主任 12-24）
 $id = access_identity();
 $email = strtolower($id['email']);
 if (!is_it_staff($email)) { http_response_code(403); exit('戰情室只開放給資訊部帳號。'); }

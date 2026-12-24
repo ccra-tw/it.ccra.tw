@@ -113,6 +113,13 @@ ok(sitesvc_image_path($d, 'app.example.org', 'unlisted.png', $img) === null, '�
 ok(sitesvc_image_path($d, 'app.example.org', 'er_full.png', $img) === null, '內容不是 PNG → 拒絕');
 ok(sitesvc_image_path($d, 'app.example.org', 'flow1.png', $img) === null, '符號連結指到別的網站資料夾 → 拒絕');
 ok(sitesvc_image_path($d, 'other.example.org', 'secret.png', $img) === null, '網站不在索引 → 拒絕');
+// 網站資料夾本身是符號連結、解析後在核准根目錄外（大沈 12/24 審查）：裡面放真的 PNG，仍要拒絕
+$outside = sys_get_temp_dir() . '/sitesvc_outside_' . getmypid();
+@mkdir($outside, 0700, true); file_put_contents("$outside/er.png", $PNG);
+$linked = @symlink($outside, "$img/done.example.org");
+ok($linked, '（前置）建得出網站資料夾的符號連結');
+ok(sitesvc_image_path($d, 'done.example.org', 'er.png', $img) === null, '網站資料夾是符號連結、指到核准根目錄外 → 拒絕');
+@unlink("$img/done.example.org"); @unlink("$outside/er.png"); @rmdir($outside);
 ok(sitesvc_image_path($d, 'app.example.org', '../other.example.org/secret.png', $img) === null, '檔名含 ../ → 拒絕');
 ok(sitesvc_image_path($d, 'done.example.org', 'er.png', $img) === null, '列在索引但檔案不存在 → 拒絕，不出警告');
 ok(sitesvc_image_path($d, ['app.example.org'], 'sitemap.png', $img) === null && sitesvc_image_path($d, 'app.example.org', ['x'], $img) === null, '參數是陣列 → 拒絕');
