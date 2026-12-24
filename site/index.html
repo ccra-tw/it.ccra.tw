@@ -120,6 +120,12 @@
     </section>
   </div>
 
+  <!-- 資訊部近況（熊哥 12/24，Planner phFeHPjZ）：讀 /news/news.json 最新 5 則；讀不到或沒有內容整塊不顯示 -->
+  <section class="uncle-sec news-sec" id="news" hidden>
+    <div class="sec-head"><h2>資訊部近況</h2><span class="eyebrow">IT News</span><a class="news-all" href="/news/">看全部 →</a></div>
+    <ol class="news-list" id="news-list"></ol>
+  </section>
+
   <section class="uncle-sec">
     <a class="card c-green" href="/status/">
       <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span>
@@ -154,6 +160,29 @@
   <section class="live" id="live" aria-label="誰在線上與彈幕" hidden></section>
 
 </main>
+<script>
+// 資訊部近況：最新 5 則（日期新到舊，同一天照檔案順序）。內容一律 textContent，不用 innerHTML。
+(function () {
+  var sec = document.getElementById('news'), list = document.getElementById('news-list');
+  fetch('/news/news.json', {cache: 'no-cache'}).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var raw = j && Array.isArray(j.items) ? j.items : [], items = [];
+    raw.forEach(function (it, i) {
+      if (it && typeof it.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.date) &&
+          typeof it.title === 'string' && it.title && typeof it.body === 'string') items.push({it: it, i: i});
+    });
+    if (!items.length) return;
+    items.sort(function (a, b) { return a.it.date < b.it.date ? 1 : a.it.date > b.it.date ? -1 : a.i - b.i; });
+    items.slice(0, 5).forEach(function (x) {
+      var li = document.createElement('li'), d = document.createElement('time'), t = document.createElement('b'), p = document.createElement('p');
+      d.className = 'news-date'; d.dateTime = x.it.date; d.textContent = x.it.date.replace(/-/g, '/');
+      t.className = 'news-title'; t.textContent = x.it.title;
+      p.className = 'news-body'; p.textContent = x.it.body;
+      li.appendChild(d); li.appendChild(t); li.appendChild(p); list.appendChild(li);
+    });
+    sec.hidden = false;
+  }).catch(function () {});
+})();
+</script>
 <script>
 fetch('/cdn-cgi/access/get-identity').then(function (r) { return r.json(); }).then(function (j) {
   var n = (j.name || '').replace(/^\d{3}-/, '');

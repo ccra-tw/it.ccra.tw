@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>資訊部近況｜CCRA 資訊服務</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32.png">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#109a4b">
+<meta name="apple-mobile-web-app-title" content="資訊服務">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Noto+Sans+TC:wght@400;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/site.css?v=dev">
+<script src="/assets/whoami.js?v=dev" defer></script>
+<script src="/assets/footer.js?v=dev" defer></script>
+</head>
+<body>
+<!-- 資訊部近況全部（熊哥 2026-12-24，Planner phFeHPjZ）：資料在同目錄 news.json，依月份分組、日期新到舊 -->
+<header class="bar"><div class="wrap">
+  <a href="/" style="display:flex;align-items:center;gap:12px;text-decoration:none"><img class="mark" src="/img/logo.png" alt="CCRA 資訊服務首頁">
+  <img class="word word-light" src="/img/textlogo_black.png" alt="中華基督教救助協會">
+  <img class="word word-dark" src="/img/textlogo_white.png" alt="中華基督教救助協會"></a>
+  <span class="sep" aria-hidden="true"></span>
+  <div class="title">資訊部近況<small>IT News</small></div>
+</div></header>
+<main class="wrap">
+  <div id="news-all"></div>
+  <p id="news-empty" hidden>目前沒有近況。</p>
+  <p style="margin-top:26px"><a class="btn ghost" href="/">回首頁</a></p>
+</main>
+<script>
+(function () {
+  var box = document.getElementById('news-all'), empty = document.getElementById('news-empty');
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  fetch('/news/news.json', {cache: 'no-cache'}).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+    var raw = j && Array.isArray(j.items) ? j.items : [], items = [];
+    raw.forEach(function (it, i) {
+      if (it && typeof it.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.date) &&
+          typeof it.title === 'string' && it.title && typeof it.body === 'string') items.push({it: it, i: i});
+    });
+    if (!items.length) { empty.hidden = false; return; }
+    items.sort(function (a, b) { return a.it.date < b.it.date ? 1 : a.it.date > b.it.date ? -1 : a.i - b.i; });
+    var month = '', list = null;
+    items.forEach(function (x) {
+      var m = x.it.date.slice(0, 7);
+      if (m !== month) {
+        month = m;
+        box.appendChild(el('h2', 'news-month', m.slice(0, 4) + ' 年 ' + parseInt(m.slice(5), 10) + ' 月'));
+        list = el('ol', 'news-list'); box.appendChild(list);
+      }
+      var li = el('li'), d = el('time', 'news-date', x.it.date.replace(/-/g, '/'));
+      d.dateTime = x.it.date;
+      li.appendChild(d); li.appendChild(el('b', 'news-title', x.it.title)); li.appendChild(el('p', 'news-body', x.it.body));
+      list.appendChild(li);
+    });
+  }).catch(function () { empty.textContent = '暫時讀不到近況，請稍後重新整理。'; empty.hidden = false; });
+})();
+</script>
+</body>
+</html>
