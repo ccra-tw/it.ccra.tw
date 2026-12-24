@@ -28,7 +28,7 @@ done
 # 而且工具不存在時才略過並明白印出；部署閘門的沙箱一定掛著測試副本，也不會有 ITCCRA_CI，照舊必跑（NR77Csvk）
 ADDR=addr
 if [ "${ITCCRA_CI:-}" = 1 ] && [ ! -f /opt/addr-tool/tools/build.py ]; then ADDR=; echo "⚠️ CI 略過 addr_test.php（需要主機的 /opt/addr-tool，部署閘門照跑）"; fi
-for t in svc_apply push_prefs survey $ADDR devprojects systems pcinv prereview zabbix hostlog wish; do
+for t in svc_apply push_prefs survey $ADDR devprojects systems pcinv prereview zabbix hostlog wish news; do
     php -d date.timezone=Asia/Taipei "$T/tests/${t}_test.php" "$T/site" "$T/lib" || { echo "❌ ${t}_test.php"; rc=1; }
 done
 php -d date.timezone=Asia/Taipei "$T/tests/security_test.php" "$T/lib" || { echo "❌ security_test.php"; rc=1; }   # 戰情室資安頁（12/23 併入全套）

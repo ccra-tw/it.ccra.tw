@@ -34,3 +34,12 @@ Default five-role vocabulary (needs-triage, needs-info, ready-for-agent, ready-f
 ### Domain docs
 
 Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
+
+## 資訊部近況
+
+首頁「資訊部近況」區塊（最新 5 則）與 /news/（全部，依月份分組）都讀 `site/news/news.json`，不必改程式。
+
+- 發布：在 review 分支改 `site/news/news.json`，照一般流程送審、併 main 部署。
+- 格式：`{"items": [{"date": "YYYY-MM-DD", "title": "…", "body": "…"}, …]}`；只有這三個欄位、都是字串。頁面依日期新到舊排，同一天照檔案順序。
+- **本 repo 公開、首頁全體同工都看得到，內容要能公開**：不寫 IP、主機名稱、內部網段、尚未修補的漏洞細節、受助者或捐贈者姓名與個資。
+- `tests/news_test.php` 會檢查格式（部署閘門與 GitHub Actions 都會跑）。
