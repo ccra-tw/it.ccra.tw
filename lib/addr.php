@@ -115,10 +115,34 @@ function addr_exec(array $cmd, string $cwd, array $env, int $seconds): int {
     return $exit >= 0 ? $exit : $rc;
 }
 
+// 郵局補判（Planner QKkVSZIU，PLAN v6.2 第 6 項）：三個條件都成立才開，任一不成立就不送郵局。
+//   ①主機開關：/addr/ 專用池 env[ADDR_NSDA] = 1（deploy/it-ccra-addr-fpm.conf，預設 0）
+//   ②這張是測試單：表單勾「測試單」（只有資訊部看得到這個勾選）
+//   ③伺服器端重查送單的人是資訊部（is_it_staff），不信前端帶來的旗標——普通單即使偽造 test=1 也不開
+// $getenv、$isStaff 可替換，測試用。
+function addr_nsda_on(string $email, array $post, ?callable $getenv = null, ?callable $isStaff = null): bool {
+    $getenv ??= fn(string $k) => getenv($k);
+    $isStaff ??= fn(string $e) => function_exists('is_it_staff') && is_it_staff($e);
+    if ((string)$getenv('ADDR_NSDA') !== '1') return false;
+    if ((string)($post['test'] ?? '') !== '1') return false;
+    return (bool)$isStaff(strtolower($email));
+}
+
+// 郵局補判可用秒數：池的 env[ADDR_NSDA_BUDGET]，讀不到或不合理用 180；上限 240，留時間給打包（總期限 ADDR_DEADLINE 300 秒）。
+function addr_nsda_budget(?callable $getenv = null): int {
+    $getenv ??= fn(string $k) => getenv($k);
+    $v = (string)$getenv('ADDR_NSDA_BUDGET');
+    if (!ctype_digit($v)) return 180;
+    return max(1, min(240, (int)$v));
+}
+
 // 跑工具並打包。回傳 ['ok'=>true,'zip'=>路徑,'reports'=>N] 或 ['ok'=>false,'err'=>給使用者看的說明,'rc'=>代碼]
-function addr_run(string $job, string $tool = ADDR_TOOL, int $deadline = ADDR_DEADLINE, ?string $zipper = null): array {
+// $nsda＝郵局補判（由 addr_nsda_on() 決定）。工具的環境變數是這裡逐項給的，不繼承池的環境：
+// $nsda 為 false 時工具看不到 ADDR_NSDA，與加這項之前的行為相同。
+function addr_run(string $job, string $tool = ADDR_TOOL, int $deadline = ADDR_DEADLINE, ?string $zipper = null, bool $nsda = false): array {
     $env = ['ADDR_DATA' => "$job/data", 'ADDR_REPORT' => "$job/report", 'PATH' => '/usr/bin:/bin',
             'PYTHONIOENCODING' => 'utf-8', 'PYTHONDONTWRITEBYTECODE' => '1', 'HOME' => $job];
+    if ($nsda) { $env['ADDR_NSDA'] = '1'; $env['ADDR_NSDA_BUDGET'] = (string)addr_nsda_budget(); }
     $timeout = ['ok' => false, 'err' => '處理超過 5 分鐘被中止，請分批上傳。'];
     $end = time() + $deadline;
     $rc = addr_exec(['python3', $tool], $job, $env, $end - time());
