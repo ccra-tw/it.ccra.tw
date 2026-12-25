@@ -86,7 +86,7 @@ button{padding:10px 20px;font-size:1em}
 <div class="box">
 <h1>捐款名單地址整理</h1>
 <p class="note">上傳含「收據號碼」或「收據編號」欄的 Excel（一次最多 <?= ADDR_MAX_FILES ?> 個、單檔 20MB、整批合計 60MB），系統會補上郵遞區號、縣市區、整理後地址與收據判斷，下載回來是一個壓縮檔：每個檔一份「_地址整理.xlsx」，外加「00_處理摘要與待確認清單.xlsx」。</p>
-<?php if ($showTest): ?><p class="note">需郵局補判的地址每筆約 1 秒，單次最多約 3 分鐘，其餘列待確認（只有勾「測試單」的會送郵局查詢）。</p><?php endif; ?>
+<?php if ($showTest): ?><p class="note">需郵局補判的地址每筆約 1 秒，單次最多約 <?= h(addr_nsda_budget_label()) ?>，其餘列待確認（只有勾「測試單」的會送郵局查詢）。</p><?php endif; ?>
 <p class="note">🔒 上傳的檔案只在整理當下暫存，下載完成即刪除；萬一處理中斷，暫存滿 30 分鐘後會由每 10 分鐘一次的排程補清；清除失敗會通知資訊部。</p>
 <?php if ($err): ?><div class="err"><?= h($err) ?></div><?php endif; ?>
 <form method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='整理中，請稍候…'">

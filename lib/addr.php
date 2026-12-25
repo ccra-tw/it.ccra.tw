@@ -124,7 +124,7 @@ function addr_nsda_on(string $email, array $post, ?callable $getenv = null, ?cal
     $getenv ??= fn(string $k) => getenv($k);
     $isStaff ??= fn(string $e) => function_exists('is_it_staff') && is_it_staff($e);
     if ((string)$getenv('ADDR_NSDA') !== '1') return false;
-    if ((string)($post['test'] ?? '') !== '1') return false;
+    if (($post['test'] ?? null) !== '1') return false;   // 嚴格比對字串 '1'：陣列、整數 1、true 都不算，也不觸發轉字串警告（大沈 12/26）
     return (bool)$isStaff(strtolower($email));
 }
 
@@ -134,6 +134,12 @@ function addr_nsda_budget(?callable $getenv = null): int {
     $v = (string)$getenv('ADDR_NSDA_BUDGET');
     if (!ctype_digit($v)) return 180;
     return max(1, min(240, (int)$v));
+}
+
+// 頁面提示用：依主機實際的補判秒數顯示「約 N 分鐘」或「約 N 秒」（大沈 12/26 建議，免得寫死 3 分鐘）
+function addr_nsda_budget_label(?callable $getenv = null): string {
+    $b = addr_nsda_budget($getenv);
+    return $b >= 60 && $b % 60 === 0 ? ($b / 60) . ' 分鐘' : ($b >= 60 ? round($b / 60, 1) . ' 分鐘' : $b . ' 秒');
 }
 
 // 跑工具並打包。回傳 ['ok'=>true,'zip'=>路徑,'reports'=>N] 或 ['ok'=>false,'err'=>給使用者看的說明,'rc'=>代碼]
