@@ -21,13 +21,17 @@ if (strlen($secret) < 16) {             // 金鑰讀不到或太短：CSRF 會�
     exit('系統設定異常，暫時無法使用，請通知資訊部（分機 181）。');
 }
 $csrf = hash_hmac('sha256', 'addr' . $email . date('Y-m-d'), $secret);
-function addr_log($email, $n, $ok, $msg = '') {
-    error_log(sprintf('it.ccra.tw addr: %s files=%d ok=%s %s', $email, $n, $ok ? 'yes' : 'no', $msg));
+function addr_log($email, $n, $ok, $msg = '', $nsda = false) {
+    error_log(sprintf('it.ccra.tw addr: %s files=%d ok=%s nsda=%s %s', $email, $n, $ok ? 'yes' : 'no', $nsda ? 'yes' : 'no', $msg));
 }
+// 測試單勾選只給資訊部、而且主機開關有開時才出現（送出時伺服器端再用 addr_nsda_on() 重查一次）
+$showTest = is_it_staff($email) && getenv('ADDR_NSDA') === '1';
+$nsda = false;
 
 $err = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) $err = '頁面已過期，請重新整理後再上傳。';
+    $nsda = !$err && addr_nsda_on($email, $_POST);
     $f = $_FILES['files'] ?? null;
     $names = $f ? (array)$f['name'] : [];
     if (!$err && (!$names || $names[0] === '')) $err = '請選擇要整理的 Excel 檔。';
@@ -46,8 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             addr_log($email, count($names), false, 'stage');
             $err = '有檔案上傳不完整，這一批沒有處理，請重新上傳。';
         } else {
-            $r = addr_run($job['dir']);
-            addr_log($email, count($names), $r['ok'], $r['ok'] ? '' : 'rc=' . $r['rc']);
+            $r = addr_run($job['dir'], ADDR_TOOL, ADDR_DEADLINE, null, $nsda);
+            addr_log($email, count($names), $r['ok'], $r['ok'] ? '' : 'rc=' . $r['rc'], $nsda);
             if (!$r['ok']) $err = $r['err'];
         }
         if (!$err) {
@@ -82,12 +86,14 @@ button{padding:10px 20px;font-size:1em}
 <div class="box">
 <h1>捐款名單地址整理</h1>
 <p class="note">上傳含「收據號碼」或「收據編號」欄的 Excel（一次最多 <?= ADDR_MAX_FILES ?> 個、單檔 20MB、整批合計 60MB），系統會補上郵遞區號、縣市區、整理後地址與收據判斷，下載回來是一個壓縮檔：每個檔一份「_地址整理.xlsx」，外加「00_處理摘要與待確認清單.xlsx」。</p>
+<?php if ($showTest): ?><p class="note">需郵局補判的地址每筆約 1 秒，單次最多約 <?= h(addr_nsda_budget_label()) ?>，其餘列待確認（只有勾「測試單」的會送郵局查詢）。</p><?php endif; ?>
 <p class="note">🔒 上傳的檔案只在整理當下暫存，下載完成即刪除；萬一處理中斷，暫存滿 30 分鐘後會由每 10 分鐘一次的排程補清；清除失敗會通知資訊部。</p>
 <?php if ($err): ?><div class="err"><?= h($err) ?></div><?php endif; ?>
 <form method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='整理中，請稍候…'">
     <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
     <input type="file" name="files[]" accept=".xlsx,.xls" multiple required>
-    <button type="submit">整理並下載</button>
+<?php if ($showTest): ?>    <label class="note"><input type="checkbox" name="test" value="1"> 測試單：本批需補判的地址送郵局查詢（資訊部測試用，請只放假資料）</label>
+<?php endif; ?>    <button type="submit">整理並下載</button>
 </form>
 <p class="note">整理規則沿用捐款服務組現行的工具（行政區補判、門牌中文數字、不需收據關鍵字等）；發現判錯請告訴資訊部。</p>
 </div>

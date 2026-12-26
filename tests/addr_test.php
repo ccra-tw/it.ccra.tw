@@ -78,6 +78,58 @@ $r = addr_run($job['dir'], '/nonexistent/build.py');
 ok($r['ok'] === false && !isset($r['zip']), '工具不存在：不會產出 zip');
 addr_finish($job);
 
+echo "郵局補判開關（PLAN v6.2 第 6 項）\n";
+$envOn = fn(string $k) => ['ADDR_NSDA' => '1', 'ADDR_NSDA_BUDGET' => '180'][$k] ?? false;
+$envOff = fn(string $k) => ['ADDR_NSDA' => '0'][$k] ?? false;
+$envNone = fn(string $k) => false;
+$staff = fn(string $e) => $e === 'irenek@ccra.org.tw';
+ok(addr_nsda_on('irenek@ccra.org.tw', ['test' => '1'], $envOn, $staff) === true, '主機開＋測試單＋資訊部 → 開');
+ok(addr_nsda_on('IreneK@CCRA.org.tw', ['test' => '1'], $envOn, $staff) === true, '…信箱大小寫不同也認得');
+ok(addr_nsda_on('irenek@ccra.org.tw', ['test' => '1'], $envOff, $staff) === false, '主機開關 0 → 關');
+ok(addr_nsda_on('irenek@ccra.org.tw', ['test' => '1'], $envNone, $staff) === false, '主機沒設開關（預設）→ 關');
+ok(addr_nsda_on('irenek@ccra.org.tw', [], $envOn, $staff) === false, '資訊部但沒勾測試單（普通單）→ 關');
+ok(addr_nsda_on('donor@ccra.org.tw', ['test' => '1'], $envOn, $staff) === false, '非資訊部偽造 test=1 → 關（伺服器端重查）');
+// 非字串的 test：一律關，而且不得有任何 PHP 警告（大沈 12/26：test[]=1 曾觸發 Array to string conversion）
+$warns = [];
+set_error_handler(function (int $no, string $msg) use (&$warns) { $warns[] = $msg; return true; });
+foreach ([['1'], 1, true, 1.0, null, '1 ', ' 1', '01'] as $bad) {
+    $label = var_export($bad, true);
+    ok(addr_nsda_on('irenek@ccra.org.tw', ['test' => $bad], $envOn, $staff) === false, "test 送 $label → 關");
+}
+ok(addr_nsda_on('irenek@ccra.org.tw', ['test' => 'on'], $envOn, $staff) === false, 'test 不是 1 → 關');
+restore_error_handler();
+ok($warns === [], '判斷 test 時沒有任何警告（' . count($warns) . ' 則：' . implode('；', array_slice($warns, 0, 2)) . '）');
+ok(addr_nsda_budget_label(fn($k) => '180') === '3 分鐘' && addr_nsda_budget_label(fn($k) => '90') === '1.5 分鐘'
+   && addr_nsda_budget_label(fn($k) => '45') === '45 秒', '提示文字依補判秒數：180→3 分鐘、90→1.5 分鐘、45→45 秒');
+ok(addr_nsda_budget(fn($k) => '180') === 180 && addr_nsda_budget($envNone) === 180 && addr_nsda_budget(fn($k) => 'abc') === 180
+   && addr_nsda_budget(fn($k) => '999') === 240 && addr_nsda_budget(fn($k) => '0') === 1, '補判秒數：預設 180、上限 240、最少 1');
+// 工具實際拿到的環境變數：假工具把兩個變數寫到 report/env.txt，另放一個空的整理檔讓 addr_run 走到打包
+file_put_contents("$scratch/envdump.py", "import os\nr=os.environ['ADDR_REPORT']\nopen(os.path.join(r,'env.txt'),'w').write(os.environ.get('ADDR_NSDA','-')+'|'+os.environ.get('ADDR_NSDA_BUDGET','-'))\nopen(os.path.join(r,'x_地址整理.xlsx'),'w').close()\n");
+putenv('ADDR_NSDA=1'); putenv('ADDR_NSDA_BUDGET=60');          // 模擬池的開關已開
+$jobA = addr_new_job($root); $jobB = addr_new_job($root);
+$rA = addr_run($jobA['dir'], "$scratch/envdump.py", 30, null, true);    // 測試單
+$rB = addr_run($jobB['dir'], "$scratch/envdump.py", 30, null, false);   // 同時段的普通單
+$eA = (string)@file_get_contents($jobA['dir'] . '/report/env.txt'); $eB = (string)@file_get_contents($jobB['dir'] . '/report/env.txt');
+ok($rA['ok'] && $eA === '1|60', "測試單：工具拿到 ADDR_NSDA=1 與秒數（{$eA}）");
+ok($rB['ok'] && $eB === '-|-', "普通單：池開關開著，工具仍看不到 ADDR_NSDA（{$eB}）——不繼承池的環境");
+putenv('ADDR_NSDA'); putenv('ADDR_NSDA_BUDGET');
+addr_finish($jobA); addr_finish($jobB);
+$jobC = addr_new_job($root);
+$rC = addr_run($jobC['dir'], "$scratch/envdump.py", 30);                // 舊的呼叫寫法（收據系統 /receipt/ 用這個）
+ok($rC['ok'] && (string)@file_get_contents($jobC['dir'] . '/report/env.txt') === '-|-', '不帶第五個參數＝關（/receipt/ 與舊呼叫不受影響）');
+addr_finish($jobC);
+// 頁面：測試單勾選只在「資訊部＋主機開關開」時出現
+function req_env(string $extra, $email, $page) {
+    global $SITE;
+    $r = ['page' => "$SITE/$page", 'method' => 'GET', 'get' => [], 'post' => []];
+    $env = $extra . ' ITCCRA_TEST_EMAIL=' . escapeshellarg($email) . ' ITCCRA_REQ=' . escapeshellarg(json_encode($r));
+    return (string)shell_exec("env $env php " . escapeshellarg(__DIR__ . '/req.php') . ' 2>&1');
+}
+ok(str_contains(req_env('ADDR_NSDA=1', 'irenek@ccra.org.tw', 'addr/index.php'), 'name="test"'), '資訊部＋開關開：看得到測試單勾選');
+ok(str_contains(req_env('ADDR_NSDA=1 ADDR_NSDA_BUDGET=90', 'irenek@ccra.org.tw', 'addr/index.php'), '單次最多約 1.5 分鐘'), '提示的預估時間依主機補判秒數顯示（90 秒→1.5 分鐘）');
+ok(!str_contains(req_env('ADDR_NSDA=0', 'irenek@ccra.org.tw', 'addr/index.php'), 'name="test"'), '開關關：資訊部也看不到');
+ok(!str_contains(req('irenek@ccra.org.tw', 'addr/index.php'), 'name="test"'), '沒設開關（預設）：看不到');
+
 echo "總期限、提前收尾與殘留程序\n";
 // 用 [a]ddrmark 這種寫法：比對字串本身不會出現在 pgrep 外面那層 sh 的命令列，避免數到自己。
 // ⚠️ 標記程序不能用 sleep 60 <tag>：GNU sleep 遇到多餘參數會直接結束，殘留檢查會因此永遠通過（10/21 自我檢查抓到）。
