@@ -2,6 +2,7 @@
 // 備用登入 PLAN 第 2 項（登記的資料層：申請／重寄、確認）測試。用法：php tests/backup_login_reg_test.php <site 目錄> <lib 目錄>
 // 對照 PLAN v0.4 第 2 項「驗」逐條：錯碼 5 次作廢（並行只累計到 5）、過期作廢、重寄（同本人同址不被自己擋、舊碼失效、新碼只能用一次、
 // 期限一起重設、原期限過後別人仍不能占用）、A 的碼不能確認 B 或另一個信箱、兩人並行申請同一信箱只成立一筆、到期後別人可申請。
+// 交錯（確認讀完狀態後另一交易停權並先提交）、重寄頻率（60 秒一次、每小時 5 次，按帳號）見後段（大沈 12/26 審查）。
 // 只碰 backup_login_test；並行項目用 backup_login_reg_worker.php 另開行程（各自連線）。
 $LIB = $argv[2];
 putenv('ITCCRA_TEST_DB=1');
@@ -15,9 +16,12 @@ $d = itdb(BACKUP_LOGIN_SCHEMA);
 $schema = (string)$d->query('SELECT current_schema()')->fetchColumn();
 if (!str_ends_with($schema, '_test')) { echo "❌ 不在測試 schema（{$schema}），停止\n"; exit(2); }
 backup_login_migrate($d);
-$reset = function () use ($d) { $d->exec('DELETE FROM notify_event'); $d->exec('DELETE FROM audit'); $d->exec('DELETE FROM email_claim'); $d->exec('DELETE FROM pending'); $d->exec('DELETE FROM reg'); };
+$reset = function () use ($d) { if ($d->query("SELECT to_regclass('code_send') IS NOT NULL")->fetchColumn()) $d->exec('DELETE FROM code_send'); $d->exec('DELETE FROM notify_event'); $d->exec('DELETE FROM audit'); $d->exec('DELETE FROM email_claim'); $d->exec('DELETE FROM pending'); $d->exec('DELETE FROM reg'); };
 $one = function (string $sql, array $a = []) use ($d) { $s = $d->prepare($sql); $s->execute($a); return $s->fetchColumn(); };
-$req = fn(string $u, string $e) => backup_login_request_code($d, $u, $e, $SECRET);
+// 重寄頻率限制（60 秒一次、每小時 5 次）有自己的段落測；其他段落每次申請前先把此前的寄送紀錄推到 2 小時前，不受頻率限制干擾
+$cool = function () use ($d) { if ($d->query("SELECT to_regclass('code_send') IS NOT NULL")->fetchColumn()) $d->exec("UPDATE code_send SET ts = ts - interval '2 hours'"); };
+$raw = fn(string $u, string $e) => backup_login_request_code($d, $u, $e, $SECRET);
+$req = function (string $u, string $e) use ($cool, $raw) { $cool(); return $raw($u, $e); };
 $cfm = fn(string $u, string $c) => backup_login_confirm($d, $u, $c, $SECRET);
 $expire = function (string $upn) use ($d) {   // 模擬時間過了：把此人的待確認與占用期限改成已過
     $d->prepare("UPDATE pending SET expires = now() - interval '1 second' WHERE upn = ?")->execute([$upn]);
@@ -151,6 +155,99 @@ $reasons = array_count_values(array_column($res, 'reason'));
 ok(($reasons['wrong'] ?? 0) === 5 && ($reasons['locked'] ?? 0) === 2, '7 個錯碼同時送：5 個 wrong、2 個 locked（' . json_encode($reasons) . '）');
 ok((int)$one('SELECT attempts FROM pending WHERE upn = ?', [$A]) === 5, '並行後 attempts 正好 5');
 ok($cfm($A, $code)['reason'] === 'locked', '之後正確碼也拒');
+
+echo "交錯：確認讀完狀態後，另一交易停權並先提交（停權端不取 advisory lock）\n";
+/** 另開一條連線（itdb() 會共用同一條），search_path 同測試 schema。 */
+function conn2(string $schema): PDO {
+    $c = json_decode((string)file_get_contents(PG_CONF), true);
+    $x = new PDO("pgsql:host={$c['host']};dbname={$c['db']}", $c['user'], $c['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $x->exec("SET search_path TO $schema");
+    return $x;
+}
+/** 背景開一個工人（不等約定時刻），回傳 handle；reap() 收結果。 */
+function spawn(array $job) { global $LIB; $p = proc_open(array_merge([PHP_BINARY, __DIR__ . '/backup_login_reg_worker.php', $LIB, '0'], $job), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes); return [$p, $pipes]; }
+function reap(array $h): array { [$p, $pipes] = $h; $o = stream_get_contents($pipes[1]); $e = stream_get_contents($pipes[2]); proc_close($p); return json_decode($o, true) ?? ['ok' => false, 'reason' => 'bad_output:' . substr($o . $e, 0, 160)]; }
+/** 等到有別的連線卡在鎖上（最多 15 秒）。用第二條連線查：交易內查 pg_stat_activity 會拿到同一份快照。 */
+function wait_blocked(PDO $c2): bool {
+    for ($i = 0; $i < 150; $i++) {
+        if ((int)$c2->query("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()")->fetchColumn() > 0) return true;
+        usleep(100000);
+    }
+    return false;
+}
+$W = 'w.private@example.org';
+// 做法：主行程先鎖住 A 的 pending 列，讓確認交易「讀完 reg 狀態之後」卡在計次那一步；此時第二條連線停權並提交（lock_timeout 1.5 秒），
+// 再放開 pending。合格的結果只有兩種序列：停權等到確認結束才提交（確認成立、之後才停權），或停權先提交而確認回 not_allowed、信箱不動。
+$reset();
+$c0 = $req($A, $X)['code']; $cfm($A, $c0);
+$code = $req($A, $Y)['code'];
+$c2 = conn2($schema);
+$d->beginTransaction();
+$d->prepare('SELECT 1 FROM pending WHERE upn = ? FOR UPDATE')->execute([$A]);
+$h = spawn(['confirm', $A, $code]);
+$blocked = wait_blocked($c2);
+$c2->exec("SET lock_timeout = '1500ms'");
+$pauseFirst = true;
+try { $c2->prepare("UPDATE reg SET status = 'paused', updated_at = now() WHERE upn = ?")->execute([$A]); } catch (PDOException $e) { $pauseFirst = false; }
+$d->rollBack();
+$r = reap($h);
+$c2->exec('SET lock_timeout = 0');
+if (!$pauseFirst) $c2->prepare("UPDATE reg SET status = 'paused', updated_at = now() WHERE upn = ?")->execute([$A]);
+ok($blocked, '確認交易已讀完狀態、卡在計次（測試前提成立）');
+ok(!($pauseFirst && ($r['ok'] ?? false)), '停權先提交時確認不得成功（停權先提交＝' . ($pauseFirst ? '是' : '否，被列鎖擋到確認結束') . '；確認結果 ' . json_encode($r) . '）');
+$em = $one('SELECT private_email FROM reg WHERE upn = ?', [$A]); $ver = (int)$one('SELECT version FROM reg WHERE upn = ?', [$A]);
+ok($pauseFirst ? ($em === $X && $ver === 1) : ($em === $Y && $ver === 2 && ($r['ok'] ?? false)), '結果等於某一個先後順序（信箱 ' . ($em === $X ? '舊' : ($em === $Y ? '新' : '?')) . "、version $ver）");
+ok($one('SELECT status FROM reg WHERE upn = ?', [$A]) === 'paused', '最後狀態是暫停');
+
+// 第一次登記（reg 還沒有這個人）：確認讀到「沒有列」之後，另一交易新增一筆暫停中的 reg 並提交——確認不得改到那一列的信箱
+$reset();
+$code = $req($A, $X)['code'];
+$d->beginTransaction();
+$d->prepare('SELECT 1 FROM pending WHERE upn = ? FOR UPDATE')->execute([$A]);
+$h = spawn(['confirm', $A, $code]);
+$blocked = wait_blocked($c2);
+$c2->exec("SET lock_timeout = '1500ms'");
+$ins = true;
+try { $c2->prepare("INSERT INTO reg (upn, private_email, status) VALUES (?, ?, 'paused')")->execute([$A, $W]); } catch (PDOException $e) { $ins = false; }
+$d->rollBack();
+$r = reap($h);
+$c2->exec('SET lock_timeout = 0');
+ok($blocked && $ins, '確認交易卡在計次時，另一交易新增暫停中的登記並提交（測試前提成立）');
+ok(($r['reason'] ?? '') === 'not_allowed', '確認回 not_allowed（' . json_encode($r) . '）');
+ok($one('SELECT private_email FROM reg WHERE upn = ?', [$A]) === $W && $one('SELECT status FROM reg WHERE upn = ?', [$A]) === 'paused', '暫停中那一列的信箱沒有被改');
+ok((int)$one("SELECT count(*) FROM email_claim WHERE upn = ? AND kind = 'active'", [$A]) === 0, '整筆回滾：沒有留下 active 占用');
+$c2 = null;
+
+echo "重寄頻率（伺服器端，按帳號：60 秒一次、每小時 5 次）\n";
+$shift = function (string $upn, int $sec) use ($d) { $d->prepare("UPDATE code_send SET ts = ts - (? || ' seconds')::interval WHERE upn = ?")->execute([$sec, $upn]); };
+$secs = fn(array $r) => isset($r['retry_after']) ? strtotime($r['retry_after']) - time() : null;
+$reset(); $cool();
+$r = $raw($A, $X);
+ok($r['ok'] && ($s = $secs($r)) !== null && $s >= 55 && $s <= 61, '申請成功也回何時可再寄（約 60 秒後；寄信失敗時畫面據此提示）：' . var_export($secs($r), true));
+$h1 = $one('SELECT code_hash FROM pending WHERE upn = ?', [$A]);
+$r = $raw($A, $X);
+ok(($r['ok'] ?? null) === false && ($r['reason'] ?? '') === 'too_soon' && ($s = $secs($r)) !== null && $s >= 50 && $s <= 61, '60 秒內重寄 → too_soon，附何時可重試：' . json_encode(array_diff_key($r, ['code' => 1])));
+ok($one('SELECT code_hash FROM pending WHERE upn = ?', [$A]) === $h1 && (int)$one("SELECT count(*) FROM audit WHERE upn = ? AND action = 'resend_code'", [$A]) === 0, '被擋的重寄不換碼、不記稽核');
+ok(($raw($A, $Y)['reason'] ?? '') === 'too_soon', '同帳號改申請別的信箱也受同一限制');
+ok(($raw($B, $Y)['ok'] ?? false) === true, '別的帳號不受影響');
+$shift($A, 61);
+$r = $raw($A, $X);
+ok(($r['ok'] ?? false) && $r['resent'] === true, '過了 60 秒可以重寄');
+for ($i = 3; $i <= 5; $i++) { $shift($A, 61); $r = $raw($A, $X); }
+ok(($r['ok'] ?? false) === true && ($s = $secs($r)) !== null && $s > 3000, '一小時內第 5 次可寄，回的可重試時間是最早那次滿 1 小時（約 ' . var_export($secs($r), true) . ' 秒後）');
+$shift($A, 61);
+$r = $raw($A, $X);
+ok(($r['reason'] ?? '') === 'too_soon' && ($s = $secs($r)) !== null && $s >= 3200 && $s <= 3300, '一小時內第 6 次 → too_soon，可重試時間＝最早那次＋1 小時：' . var_export($secs($r), true));
+$shift($A, 3600);
+ok(($raw($A, $X)['ok'] ?? false) === true, '最早那次滿 1 小時後又可以寄');
+$reset(); $cool();
+$code = $req($A, $X)['code']; $cfm($A, $code);
+ok($raw($A, $X) === ['ok' => false, 'reason' => 'same'], '剛寄過碼，申請自己現有的信箱仍回 same（不被頻率限制蓋掉）');
+$reset();
+$res = par(array_fill(0, 3, ['request', $A, $X]));
+$reasons = array_count_values(array_map(fn($r) => ($r['ok'] ?? false) ? 'ok' : ($r['reason'] ?? '?'), $res));
+ok(($reasons['ok'] ?? 0) === 1 && ($reasons['too_soon'] ?? 0) === 2, '同帳號 3 個申請同時送：1 個成立、2 個 too_soon（' . json_encode($reasons) . '）');
+ok((int)$one('SELECT count(*) FROM code_send WHERE upn = ?', [$A]) === 1, '寄送紀錄只有一筆');
 
 $reset();
 echo $fail ? "❌ backup_login_reg_test：$fail / $n 項失敗\n" : "✅ backup_login_reg_test：$n 項全部通過\n";
