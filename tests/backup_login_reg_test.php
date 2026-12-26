@@ -196,7 +196,7 @@ if (!$pauseFirst) $c2->prepare("UPDATE reg SET status = 'paused', updated_at = n
 ok($blocked, '確認交易已讀完狀態、卡在計次（測試前提成立）');
 ok(!($pauseFirst && ($r['ok'] ?? false)), '停權先提交時確認不得成功（停權先提交＝' . ($pauseFirst ? '是' : '否，被列鎖擋到確認結束') . '；確認結果 ' . json_encode($r) . '）');
 $em = $one('SELECT private_email FROM reg WHERE upn = ?', [$A]); $ver = (int)$one('SELECT version FROM reg WHERE upn = ?', [$A]);
-ok($pauseFirst ? ($em === $X && $ver === 1) : ($em === $Y && $ver === 2 && ($r['ok'] ?? false)), '結果等於某一個先後順序（信箱 ' . ($em === $X ? '舊' : ($em === $Y ? '新' : '?')) . "、version $ver）");
+ok($pauseFirst ? ($em === $X && $ver === 1) : ($em === $Y && $ver === 2 && ($r['ok'] ?? false)), '結果等於某一個先後順序（信箱 ' . ($em === $X ? '舊' : ($em === $Y ? '新' : '?')) . "、version {$ver}）");
 ok($one('SELECT status FROM reg WHERE upn = ?', [$A]) === 'paused', '最後狀態是暫停');
 
 // 第一次登記（reg 還沒有這個人）：確認讀到「沒有列」之後，另一交易新增一筆暫停中的 reg 並提交——確認不得改到那一列的信箱
