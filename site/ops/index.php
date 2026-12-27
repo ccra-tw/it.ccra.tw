@@ -292,6 +292,7 @@ function barcls($v) { return $v === null ? '' : ($v >= 90 ? 'hi' : ($v >= 75 ? '
 .kpi b{display:block;font-size:30px;font-weight:900;line-height:1.1}
 .kpi span{color:var(--muted);font-size:13.5px}
 .kpi .hot b{color:var(--red)}
+.kpi .zero b,.kpi .zero span{color:var(--muted);opacity:.7}
 .sec{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
 .sec h2{margin:0;font-size:18px}
 .sec small{color:var(--muted)}
@@ -424,12 +425,20 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
       <div class="row"><button type="button" id="push-save">儲存設定</button><span id="push-set-msg"></span></div>
     </details></div>
   <p class="autoref" id="autoref">每分鐘自動更新・<?= h(date('H:i:s')) ?></p>
-  <div class="kpi">
-    <a href="#repair" class="<?= count(array_filter($openRep, fn($r) => $r['status'] === 'new')) ? 'hot' : '' ?>"><b><?= count(array_filter($openRep, fn($r) => $r['status'] === 'new')) ?></b><span>報修待處理</span></a>
-    <a href="#repair"><b><?= count(array_filter($openRep, fn($r) => $r['status'] === 'doing')) ?></b><span>報修處理中</span></a>
-    <a href="#cafe"><b><?= count($cafePending) ?></b><span>咖啡廳待加入</span></a>
-    <a href="#shortlink" class="<?= $slPending ? 'hot' : '' ?>"><b><?= count($slPending) ?></b><span>縮址待核准</span></a>
-    <a href="#meet"><b><?= count($meets) ?></b><span>主任有約（今天起）</span></a>
+  <?php // 摘要列（zC7F3Dr- 項目 A）：數字都用上面各區塊已算好的變數，不另查資料庫；0 顯示灰色
+  $aiPending = array_filter($ai, fn($r) => empty($r['decision']));
+  $svcWait = array_filter($svcOpen, fn($r) => in_array($r['status'], ['review', 'intake'], true));
+  $kpis = [
+    ['servers', $zbBad, '設備異常'],
+    ['hosts', count($bad), '網站監控異常'],
+    ['repair', count($openRep), '資訊報修未完成'],
+    ['svc', count($svcWait), '服務申請待核准／受理'],
+    ['ai', count($aiPending) + count($slPending) + count($cafePending), 'AI／縮址／咖啡廳待處理'],
+    ['meet', count($meets), '主任有約（今天起）'],
+  ]; ?>
+  <div class="kpi" id="summary">
+    <?php foreach ($kpis as [$anchor, $n, $label]): ?><a href="#<?= h($anchor) ?>" class="<?= $n ? 'hot' : 'zero' ?>"><b><?= (int)$n ?></b><span><?= h($label) ?></span></a>
+    <?php endforeach; ?>
     <?php $svy = survey_stats(); if ($svy['total']): ?><a href="survey.php"><b><?= count($svy['done']) ?>/<?= $svy['total'] ?></b><span>使用調查已填</span></a><?php endif; ?>
   </div>
 
