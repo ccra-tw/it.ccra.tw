@@ -21,6 +21,24 @@ Issue 只寫功能、需求與技術決定；**不寫**：主機 IP、內部網�
 
 理由：這一題沒有在一開始問清楚，事後才發現要給外部人員用，就得補登入、換主機、改架構。
 
+## 改完必跑（固定驗證指令）
+
+全套測試只有一份清單：`deploy/run_tests.sh`，只能在 `deploy/gate_run.sh` 開的隔離沙箱裡跑（itccra-gate 身分、測試庫 itccra_gate、假狀態目錄，不碰正式資料）。新增測試檔只改這一份。
+
+    python tests/run_svc_test.py
+
+- 在內部主機的暫存目錄跑同一套閘門（與部署閘門共用一把鎖，不動正式站）。推 `review/*` 分支時 GitHub Actions 也會用 `tests/ci_run.sh` 跑同一份清單。
+- 成功判準：輸出末段有「全套測試通過」、閘門紀錄末行「閘門結束 … rc=0」，而且**沒有**「CI 略過」字樣（那只允許出現在 GitHub Actions）。送審附這段輸出與 CI run 編號。
+- 語法檢查已含在全套裡：lib／site／deploy／tests 任何一個 PHP 檔 `php -l` 不過就算失敗。
+
+## 出事時
+
+- **分級**：一級＝服務停擺、申請資料或同工資料外洩、部署閘門被繞過 → 當班回滾止血、立刻報資訊主任、事後一頁檢討；二級＝某功能壞或明顯變慢 → 當天開票寫影響範圍與暫時做法；三級＝版面文字 → 一般開發票。
+- **誰停部署**：驗證指令不過，實作者不送審；檢查人未通過不併 main。併 main 後主機的 `it-ccra-deploy.timer` 約 2 分鐘內自動拉新版，先在沙箱跑全套，**不過就不換版、留舊版**並推戰情室（見 `deploy/deploy.sh`）。改到 `deploy/deploy.sh` 本身時，自動部署跑的是舊版，要再手動執行一次 `deploy.sh --force`。
+- **回滾**：`git revert` 出事的 commit 推 main，讓同一條閘門部署舊行為；不要在主機上直接改檔。資料庫結構改動不會自動倒回，優先另寫反向 SQL。**從每日備份還原是最後手段**：`deploy/itccra-backup.cron` 每天 02:17 `pg_dump`，還原會蓋掉當天 02:17 之後寫入的申請、報修、操作紀錄。還原前須資訊主任同意（說明會遺失哪段時間）、先另存當下的 `pg_dump`，並在主機操作紀錄寫明遺失時段。
+- **回滾後先查**：`journalctl -t it-ccra-deploy` 最後一筆是 `deployed <回滾後的 commit>`、閘門紀錄末行「閘門結束 … rc=0」、首頁與 /ops/ 回 200、php-fpm／nginx 錯誤記錄沒有新錯誤。
+- **先寫重現測試再修**：線上出 bug，先在 `tests/` 寫一題會重現錯誤、目前會失敗的測試並 commit，再修到通過，並把它加進 `deploy/run_tests.sh`。這題留著累積成回歸題庫。修 bug 不靠刪測試、放寬斷言或跳過。
+
 ## Agent skills
 
 ### Issue tracker
