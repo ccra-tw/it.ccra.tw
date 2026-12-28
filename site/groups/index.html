@@ -16,28 +16,25 @@
 <script src="/assets/footer.js?v=dev" defer></script>
 <style>
 .intro{color:var(--ink-2);margin:22px 0 6px;line-height:1.8}
-.groups{display:grid;gap:16px;grid-template-columns:1fr;margin-top:18px}
-@media (min-width:820px){.groups{grid-template-columns:1fr 1fr}}
-.grp{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:18px 20px;box-shadow:var(--glow)}
-.grp h2{margin:0 0 4px;font-size:20px;font-weight:900}
-.grp .pos{color:var(--muted);margin:0 0 12px;font-size:14.5px}
-.grp h3{font-size:14px;font-weight:800;margin:12px 0 4px}
-.grp ul{margin:0;padding-left:1.2em;line-height:1.75}
-.grp .ai{border-top:1px dashed var(--edge);margin-top:12px;padding-top:4px}
-.grp .ai h3{color:var(--green)}
-.c-r{border-top:4px solid var(--red)} .c-y{border-top:4px solid var(--yellow)} .c-g{border-top:4px solid var(--green)}
-.rules{margin-top:26px}
-.lead{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:14px 20px;margin-top:18px;box-shadow:var(--glow);font-size:17px}
-.grp .who{margin:0 0 10px;font-weight:700}
+.rules{margin-top:30px}
 .rules ul{line-height:1.8}
-.people{display:grid;gap:16px;grid-template-columns:1fr;margin-top:18px}
-@media (min-width:820px){.people{grid-template-columns:1fr 1fr}}
-.psn{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:18px 20px;box-shadow:var(--glow)}
-.psn h2{margin:0;font-size:20px;font-weight:900}
-.psn .role{color:var(--muted);margin:2px 0 10px;font-size:14.5px}
-.psn .grp-tag{display:inline-block;font-size:13px;font-weight:700;border:1px solid var(--edge);border-radius:999px;padding:1px 10px;margin:0 6px 6px 0}
-.psn ul{margin:6px 0 10px;padding-left:1.2em;line-height:1.75}
-.psn .contact{display:flex;gap:10px;flex-wrap:wrap;border-top:1px dashed var(--edge);padding-top:10px}
+.who-tbl{width:100%;border-collapse:collapse;margin-top:14px;background:var(--panel);border:1px solid var(--edge);border-radius:14px;overflow:hidden;font-size:15.5px}
+.who-tbl th,.who-tbl td{padding:9px 14px;border-bottom:1px solid var(--edge);text-align:left;vertical-align:top}
+.who-tbl th{font-weight:800;color:var(--muted);font-size:13.5px}
+.who-tbl tr:last-child td{border-bottom:0}
+.who-tbl td:first-child{white-space:nowrap;font-weight:700}
+.people{display:grid;gap:14px;grid-template-columns:1fr;margin-top:16px}
+@media (min-width:760px){.people{grid-template-columns:1fr 1fr}}
+@media (min-width:1100px){.people{grid-template-columns:1fr 1fr 1fr}}
+.psn{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:16px 18px;box-shadow:var(--glow);display:flex;flex-direction:column}
+.psn h2{margin:0;font-size:19px;font-weight:900;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.psn .role{color:var(--muted);margin:0;font-size:14px;font-weight:500}
+.psn .tags{margin:8px 0 2px}
+.psn .grp-tag{display:inline-block;font-size:12.5px;font-weight:700;border:1px solid var(--edge);border-radius:999px;padding:1px 9px;margin:0 6px 4px 0}
+.psn ul{margin:4px 0 12px;padding-left:1.15em;line-height:1.7;font-size:15px;flex:1}
+.psn .contact{display:flex;gap:8px;border-top:1px dashed var(--edge);padding-top:10px;margin:0}
+.psn .contact a{flex:1;justify-content:center;padding:7px 10px;font-size:14px}
+.psn .addr{color:var(--muted);font-size:13px;margin:6px 0 0;word-break:break-all}
 .psn.ai{border-top:4px solid var(--green)}
 </style>
 </head>
@@ -54,48 +51,57 @@
 <main class="wrap">
   <p class="intro">每位同工負責的工作與聯絡方式如下，可直接寄 Email 或在 Teams 私訊。不知道該找誰，直接填<a href="/apply/">資訊服務申請</a>或<a href="/repair/">資訊報修</a>，資訊部會轉給對的人。</p>
 
+  <table class="who-tbl" aria-label="要找誰">
+    <tr><th>需要什麼</th><th>找誰</th></tr>
+    <tr><td>電腦、網路、設備壞了</td><td>林春吉、余孟昕（或填<a href="/repair/">資訊報修</a>）</td></tr>
+    <tr><td>帳號開通、密碼、資安問題</td><td>余孟昕</td></tr>
+    <tr><td>M365、Teams、數位工具怎麼用</td><td>孔繁英</td></tr>
+    <tr><td>網站、系統功能、新系統需求</td><td>江桓、施懿芸</td></tr>
+    <tr><td>其他、不確定</td><td>填<a href="/apply/">資訊服務申請</a>，或 Teams 找大蘇</td></tr>
+  </table>
+
   <div class="people">
     <section class="psn" data-upn="black@ccra.org.tw">
-      <h2>王獻宗</h2>
-      <p class="role">主任（資訊部統籌）</p>
-      <div><span class="grp-tag">統籌</span></div>
+      <h2>王獻宗 <span class="role">主任（資訊部統籌）</span></h2>
+      <div class="tags"><span class="grp-tag">統籌</span></div>
       <ul><li>資訊部整體規劃與統籌</li><li>各組工作分派、決策與核准</li><li>採購、人事與對外承諾</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:black@ccra.org.tw">Email　black@ccra.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=black@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:black@ccra.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=black@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">black@ccra.org.tw</p>
     </section>
     <section class="psn" data-upn="orionlin@cceaccra.onmicrosoft.com">
-      <h2>林春吉</h2>
-      <p class="role">資訊工程師</p>
-      <div><span class="grp-tag">資訊系統服務組</span></div>
+      <h2>林春吉 <span class="role">資訊工程師</span></h2>
+      <div class="tags"><span class="grp-tag">資訊系統服務組</span></div>
       <ul><li>電腦、網路與設備報修</li><li>伺服器、備份與設備清單</li><li>設備汰換與停止更新系統的處理</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:orionlin@ccea.org.tw">Email　orionlin@ccea.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=orionlin@cceaccra.onmicrosoft.com" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:orionlin@ccea.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=orionlin@cceaccra.onmicrosoft.com" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">orionlin@ccea.org.tw</p>
     </section>
     <section class="psn" data-upn="marcus.yu@ccra.org.tw">
-      <h2>余孟昕</h2>
-      <p class="role">系統工程師</p>
-      <div><span class="grp-tag">資訊系統服務組</span><span class="grp-tag">資訊安全與政策組</span></div>
+      <h2>余孟昕 <span class="role">系統工程師</span></h2>
+      <div class="tags"><span class="grp-tag">資訊系統服務組</span><span class="grp-tag">資訊安全與政策組</span></div>
       <ul><li>電腦、網路與設備報修</li><li>伺服器、備份與設備清單</li><li>帳號開通與離職回收</li><li>弱點掃描、資安事件處理</li><li>資安訓練與相關規範</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:marcus.yu@ccra.org.tw">Email　marcus.yu@ccra.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=marcus.yu@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:marcus.yu@ccra.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=marcus.yu@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">marcus.yu@ccra.org.tw</p>
     </section>
     <section class="psn" data-upn="irenek@ccra.org.tw">
-      <h2>孔繁英</h2>
-      <p class="role">資訊規劃師</p>
-      <div><span class="grp-tag">數位工具與業務支援組</span></div>
+      <h2>孔繁英 <span class="role">資訊規劃師</span></h2>
+      <div class="tags"><span class="grp-tag">數位工具與業務支援組</span></div>
       <ul><li>M365 與數位工具的使用協助、面對面教學</li><li>常見作業的書面步驟與部門知識庫</li><li>共同資料檔整理（Teams、NAS）</li><li>各項服務流程改善與數位化提升</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:irenek@ccra.org.tw">Email　irenek@ccra.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=irenek@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:irenek@ccra.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=irenek@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">irenek@ccra.org.tw</p>
     </section>
     <section class="psn" data-upn="jack@ccra.org.tw">
-      <h2>江桓</h2>
-      <p class="role">軟體工程師</p>
-      <div><span class="grp-tag">網站與應用開發組</span></div>
+      <h2>江桓 <span class="role">軟體工程師</span></h2>
+      <div class="tags"><span class="grp-tag">網站與應用開發組</span></div>
       <ul><li>協會網站與系統的維護、小型開發</li><li>新系統的需求評估與委外管理</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:jack@ccra.org.tw">Email　jack@ccra.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=jack@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:jack@ccra.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=jack@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">jack@ccra.org.tw</p>
     </section>
     <section class="psn" data-upn="sarahshih@ccra.org.tw">
-      <h2>施懿芸</h2>
-      <p class="role">全端開發暨分析工程師</p>
-      <div><span class="grp-tag">網站與應用開發組</span></div>
+      <h2>施懿芸 <span class="role">全端開發暨分析工程師</span></h2>
+      <div class="tags"><span class="grp-tag">網站與應用開發組</span></div>
       <ul><li>協會網站與系統的維護、小型開發</li><li>新系統的需求評估與委外管理</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:sarahshih@ccra.org.tw">Email　sarahshih@ccra.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=sarahshih@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:sarahshih@ccra.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=sarahshih@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">sarahshih@ccra.org.tw</p>
     </section>
   </div>
 
@@ -103,18 +109,18 @@
     <div class="sec-head"><h2>AI 助理</h2><span class="eyebrow">AI Assistants</span></div>
     <div class="people">
     <section class="psn ai" data-upn="ituncle@ccra.org.tw">
-      <h2>大蘇</h2>
-      <p class="role">系統工程師（AI 助理，主要執行）</p>
-      <div><span class="grp-tag">全方位支援各組</span></div>
+      <h2>大蘇 <span class="role">系統工程師（AI 助理，主要執行）</span></h2>
+      <div class="tags"><span class="grp-tag">全方位支援各組</span></div>
       <ul><li>監控與告警通報、主機與設備盤點、備份檢查</li><li>報修與資訊服務申請單跟進、帳號查詢</li><li>依需求寫規格與原型、開發、文件與版本紀錄</li><li>每日教學貼文與操作說明</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:ituncle@ccra.org.tw">Email　ituncle@ccra.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=ituncle@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:ituncle@ccra.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=ituncle@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">ituncle@ccra.org.tw</p>
     </section>
     <section class="psn ai" data-upn="itauntie@ccra.org.tw">
-      <h2>大沈</h2>
-      <p class="role">程式檢查員（AI 助理，檢查人）</p>
-      <div><span class="grp-tag">全方位支援各組</span></div>
+      <h2>大沈 <span class="role">程式檢查員（AI 助理，檢查人）</span></h2>
+      <div class="tags"><span class="grp-tag">全方位支援各組</span></div>
       <ul><li>程式審查與上線前驗收</li><li>資安複核</li></ul>
-      <p class="contact"><a class="btn ghost" href="mailto:itauntie@ccra.org.tw">Email　itauntie@ccra.org.tw</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=itauntie@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="contact"><a class="btn ghost" href="mailto:itauntie@ccra.org.tw">寄 Email</a><a class="btn ghost" href="https://teams.microsoft.com/l/chat/0/0?users=itauntie@ccra.org.tw" target="_blank" rel="noopener">Teams 私訊</a></p>
+      <p class="addr">itauntie@ccra.org.tw</p>
     </section>
     </div>
     <ul>
