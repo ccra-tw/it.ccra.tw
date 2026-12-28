@@ -59,6 +59,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode('地址整理結果_' . date('Ymd_Hi') . '.zip'));
             header('Content-Length: ' . filesize($r['zip']));
             header('Cache-Control: no-store');
+            // 下載不會換頁，按鈕會一直停在「整理中」：回一個只含本次代號的 cookie，頁面看到就把按鈕恢復（2026-12-28 繁英姊回報）
+            $dl = (string)($_POST['dl'] ?? '');
+            if (preg_match('/^[a-f0-9]{16}$/', $dl)) setcookie('addr_dl', $dl, ['path' => '/addr/', 'secure' => true, 'httponly' => false, 'samesite' => 'Strict']);
             readfile($r['zip']);
             exit;
         }
@@ -89,12 +92,32 @@ button{padding:10px 20px;font-size:1em}
 <?php if ($showTest): ?><p class="note">需郵局補判的地址每筆約 1 秒，單次最多約 <?= h(addr_nsda_budget_label()) ?>，其餘列待確認（只有勾「測試單」的會送郵局查詢）。</p><?php endif; ?>
 <p class="note">🔒 上傳的檔案只在整理當下暫存，下載完成即刪除；萬一處理中斷，暫存滿 30 分鐘後會由每 10 分鐘一次的排程補清；清除失敗會通知資訊部。</p>
 <?php if ($err): ?><div class="err"><?= h($err) ?></div><?php endif; ?>
-<form method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='整理中，請稍候…'">
+<form id="addrform" method="post" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+    <input type="hidden" name="dl" value="">
     <input type="file" name="files[]" accept=".xlsx,.xls" multiple required>
 <?php if ($showTest): ?>    <label class="note"><input type="checkbox" name="test" value="1"> 測試單：本批需補判的地址送郵局查詢（資訊部測試用，請只放假資料）</label>
 <?php endif; ?>    <button type="submit">整理並下載</button>
 </form>
+<p class="note" id="dlok" hidden>已下載完成，可以直接再選下一個檔案上傳。</p>
+<script>
+(function () {
+  var f = document.getElementById('addrform'), b = f.querySelector('button'), ok = document.getElementById('dlok'), label = b.textContent, t = null;
+  function reset() { if (t) clearInterval(t); t = null; b.disabled = false; b.textContent = label; }
+  f.addEventListener('submit', function () {
+    var a = new Uint8Array(8); crypto.getRandomValues(a);
+    var tok = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    f.elements.dl.value = tok; ok.hidden = true;
+    b.disabled = true; b.textContent = '整理中，請稍候…';
+    t = setInterval(function () {
+      if (document.cookie.split('; ').indexOf('addr_dl=' + tok) < 0) return;
+      document.cookie = 'addr_dl=; path=/addr/; max-age=0; secure; samesite=strict';
+      reset(); f.querySelector('input[type=file]').value = ''; ok.hidden = false;
+    }, 1000);
+  });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) reset(); });
+})();
+</script>
 <p class="note">整理規則沿用捐款服務組現行的工具（行政區補判、門牌中文數字、不需收據關鍵字等）；發現判錯請告訴資訊部。</p>
 </div>
 </body>
