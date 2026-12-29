@@ -28,7 +28,7 @@ Issue 只寫功能、需求與技術決定；**不寫**：主機 IP、內部網�
     python tests/run_svc_test.py
 
 - 在內部主機的暫存目錄跑同一套閘門（與部署閘門共用一把鎖，不動正式站）。推 `review/*` 分支時 GitHub Actions 也會用 `tests/ci_run.sh` 跑同一份清單。
-- 成功判準：輸出末段有「全套測試通過」、閘門紀錄末行「閘門結束 … rc=0」，而且**沒有**「CI 略過」字樣（那只允許出現在 GitHub Actions）。送審附這段輸出與 CI run 編號。
+- 成功判準：輸出末段有「全套測試通過」、閘門紀錄末行「閘門結束 … rc=0」，而且**沒有**行首（允許前置空白）為「⚠️ CI 略過」的標記行（那只允許出現在 GitHub Actions；判讀器 deploy/gate_verdict.sh 只擋這種標記行，其他訊息提到這四個字不算）。送審附這段輸出與 CI run 編號。
 - 語法檢查已含在全套裡：lib／site／deploy／tests 任何一個 PHP 檔 `php -l` 不過就算失敗。
 
 ## 出事時
