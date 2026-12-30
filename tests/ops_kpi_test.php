@@ -49,6 +49,7 @@ foreach (array_column($rows, 'expr') as $e) {
 
 echo "呈現\n";
 ok(str_contains($src, "<?= \$n ? 'hot' : 'zero' ?>"), '0 用灰色（zero），大於 0 用 hot');
+ok(str_contains($src, '.kpi>a,.kpi .kcell{display:block') && !preg_match('/\.kpi \.ksub\{[^}]*position:absolute/', $src), '卡片外框畫在格子上、小連結在卡片內一般排版（不疊字）');
 ok(preg_match('/<a href="#<\?= h\(\$anchor\) \?>" data-tab="<\?= h\(\$tab\) \?>" data-sec="<\?= h\(\$anchor\) \?>">/', $src) === 1, '每格是原生錨點並帶 data-tab／data-sec（沒有 JS 也能跳）');
 ok(str_contains($src, '<b><?= (int)$n ?></b>'), '數字以整數輸出');
 ok(substr_count($src, 'class="kpi"') === 1, '摘要列只有一列');

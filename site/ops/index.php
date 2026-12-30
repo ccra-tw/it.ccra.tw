@@ -288,15 +288,18 @@ function barcls($v) { return $v === null ? '' : ($v >= 90 ? 'hi' : ($v >= 75 ? '
 /* 數字卡排成一排，有幾張就分幾欄（熊哥 10-05：「可以變成一排」） */
 .kpi{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;margin-top:18px}
 @media (max-width:720px){.kpi{grid-auto-flow:row;grid-template-columns:repeat(2,1fr)}}
-.kpi>a,.kpi .kcell>a{display:block;text-decoration:none;color:inherit;background:var(--panel);border:1px solid var(--edge);border-radius:18px;padding:14px 16px;box-shadow:var(--glow)}
+.kpi>a,.kpi .kcell{display:block;text-decoration:none;color:inherit;background:var(--panel);border:1px solid var(--edge);border-radius:18px;padding:14px 16px;box-shadow:var(--glow)}
+.kpi .kcell{padding:0}
+.kpi .kcell>a{display:block;text-decoration:none;color:inherit;padding:14px 16px}
 .kpi b{display:block;font-size:30px;font-weight:900;line-height:1.1}
 .kpi span{color:var(--muted);font-size:13.5px}
 .kpi .hot b{color:var(--red)}
 .kpi .zero b,.kpi .zero span{color:var(--muted);opacity:.7}
 .kpi .kcell{display:flex;flex-direction:column}
 .kpi .kcell>a{flex:1}
-.kpi .ksub{font-size:12.5px;color:var(--muted);padding:2px 0 0}
-.kpi .ksub a{color:inherit;text-decoration:underline}
+/* 卡片外框畫在格子上：小連結不能包進卡片 <a>（巢狀連結不合法），放在同一張卡片內、大字下方；各格同高 */
+.kpi .ksub{font-size:12.5px;color:var(--muted);padding:0 16px 12px;margin-top:-6px}
+.kpi .ksub a{color:inherit;text-decoration:underline;white-space:nowrap}
 .sec{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
 .sec h2{margin:0;font-size:18px}
 .sec small{color:var(--muted)}
