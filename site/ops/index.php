@@ -9,7 +9,8 @@ require '/var/www/it-lib/zabbix.php';
 require '/var/www/it-lib/graph.php';   // 主任有約取消時撤回行事曆邀請（同 /meet/ 那支的專用 App，只有行事曆權限）
 require '/var/www/it-lib/svc_apply.php';   // 資訊服務申請（v2.0 單一入口，GitHub #7）
 require '/var/www/it-lib/survey.php';   // 軟體與系統使用調查（專屬連結免登入，統計只在戰情室，熊哥 10-16）
-require '/var/www/it-lib/hostlog.php';   // 主機操作紀錄（熊哥 11-03：每次主機操作都要留紀錄，設備監控展開看得到最近幾筆）
+require '/var/www/it-lib/hostlog.php';
+require '/var/www/it-lib/ops_kpi.php';   // 摘要列各格的篩選條件與格子（zC7F3Dr- 項目 A）   // 主機操作紀錄（熊哥 11-03：每次主機操作都要留紀錄，設備監控展開看得到最近幾筆）
 $id = access_identity();
 $email = strtolower($id['email']);
 if (!is_it_staff($email)) { http_response_code(403); exit('戰情室只開放給資訊部帳號。'); }
@@ -212,12 +213,12 @@ $flash = (string)($_GET['m'] ?? '');
 // ── 情報 ──
 // 報修表由 /repair/ 第一次送出時建立；全新資料庫（部署閘門的測試庫）還沒有這張表，比照其他卡片先看有沒有表
 $repairs = !has_table('repair.sqlite', 'repair') ? [] : rows('repair.sqlite', "SELECT * FROM repair ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END, CASE urgency WHEN 'high' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, id DESC LIMIT 60");
-$openRep = array_filter($repairs, fn($r) => $r['status'] !== 'done');
+$openRep = kpi_open_repairs($repairs);   // 條件在 lib/ops_kpi.php，區塊與摘要列共用
 $ai = has_table('ai_apply.sqlite', 'ai_apply')
     ? ai_db()->query('SELECT * FROM ai_apply ORDER BY (decision IS NULL) DESC, id DESC LIMIT 30')->fetchAll(PDO::FETCH_ASSOC) : [];
 $members = json_decode((string)@file_get_contents(STATE_DIR . '/cafe_members.json'), true) ?: [];
 $cafe = has_table('cafe_join.sqlite', 'cafe_join') ? ensure_cols('cafe_join.sqlite', 'cafe_join', FOLLOW)->query('SELECT * FROM cafe_join ORDER BY id DESC LIMIT 30')->fetchAll(PDO::FETCH_ASSOC) : [];
-$cafePending = array_filter($cafe, fn($r) => empty($r['decision']) && !in_array(strtolower($r['email']), $members, true));
+$cafePending = kpi_cafe_pending($cafe, $members);
 // Planner 任務統計（熊哥 10-05：「戰情室 需要顯示目前 planner 任務狀態 今日 今日完成 當月 當月完成 逾期」）。
 // 主機沒有 Planner 權限，由 IT大蘇本機 planner_stats.py 每小時算好推上來，這裡只讀檔。
 $pl = json_decode((string)@file_get_contents(STATE_DIR . '/planner_stats.json'), true);
@@ -236,14 +237,14 @@ $svcMonth = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['sm'] ?? '')) ? $_GET['
 $svcStats = svc_stats($svcMonth);
 $slApply = sl_db()->query('SELECT * FROM apply ORDER BY (decision IS NULL) DESC, id DESC LIMIT 30')->fetchAll(PDO::FETCH_ASSOC);
 $slUsers = sl_db()->query('SELECT * FROM users ORDER BY added_at')->fetchAll(PDO::FETCH_ASSOC);
-$slPending = array_filter($slApply, fn($r) => empty($r['decision']));
+$slPending = kpi_undecided($slApply);
 $meets = [];
-if (has_table('meet.sqlite', 'meet')) { $s = ensure_cols('meet.sqlite', 'meet', FOLLOW)->prepare('SELECT * FROM meet WHERE start >= ? ORDER BY start LIMIT 30'); $s->execute([date('c', strtotime('today'))]); $meets = $s->fetchAll(PDO::FETCH_ASSOC); }
+if (has_table('meet.sqlite', 'meet')) { $s = ensure_cols('meet.sqlite', 'meet', FOLLOW)->prepare('SELECT * FROM meet WHERE start >= ? ORDER BY start LIMIT 30'); $s->execute([date('c', strtotime('today'))]); $meets = kpi_meets_upcoming($s->fetchAll(PDO::FETCH_ASSOC), strtotime('today')); }
 $wd = ['日', '一', '二', '三', '四', '五', '六'];
 // 網站監控摘要（UptimeRobot；熊哥 10-04：戰情室也要顯示，詳情再進網站監控頁）
 [$up, $upErr] = uptime_data();
 $mons = $up['monitors'] ?? [];
-$bad = array_values(array_filter($mons, fn($m) => in_array((int)$m['status'], [8, 9], true)));
+$bad = kpi_mon_bad($mons);
 $okN = count(array_filter($mons, fn($m) => (int)$m['status'] === 2));
 $pauseN = count($mons) - $okN - count($bad);
 // 主機監控（Zabbix；熊哥 10-04：戰情室要有主機監控檢視清單）
@@ -253,7 +254,7 @@ $zh = $zb['hosts'] ?? [];
 $isNet = fn($x) => $x['group'] === '網路設備';
 $zbHosts = array_values(array_filter($zh, fn($x) => !$isNet($x)));
 $zbNet = array_values(array_filter($zh, $isNet));
-$zbBad = count(array_filter($zh, fn($x) => $x['avail'] !== 1 || $x['problems']));
+$zbBad = kpi_zb_bad($zh);
 [$zbSites, $zbSitesAt] = zbx_sites();   // 熊哥 11-02：主機展開看得到上面的網站
 // 主機操作紀錄：各主機最新 5 筆，以 Zabbix 主機技術名稱（host）對 hostlog.entry.host，不分大小寫（熊哥 11-03）
 // 只用 Zabbix 技術名稱（host）對應；舊版快取沒有這欄的主機列不比對，避免拿顯示名稱查錯主機（大沈 11-25）
@@ -432,23 +433,11 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
       <div class="row"><button type="button" id="push-save">儲存設定</button><span id="push-set-msg"></span></div>
     </details></div>
   <p class="autoref" id="autoref">每分鐘自動更新・<?= h(date('H:i:s')) ?></p>
-  <?php // 摘要列（zC7F3Dr- 項目 A）：數字都用上面各區塊已算好的變數，不另查資料庫；0 顯示灰色
-  $aiPending = array_filter($ai, fn($r) => empty($r['decision']));
-  $svcWait = array_filter($svcOpen, fn($r) => in_array($r['status'], ['review', 'intake'], true));
-  // 每格：[區塊 id, 所屬分頁, 數字, 標籤]。href 用原生錨點 #<區塊 id>（沒有 JS 也能跳）；data-tab／data-sec 給項目 B 的 hash 導覽用（PLAN v0.3.1 規則一、二）
-  $kpis = [
-    ['servers', 'infra', $zbBad, '設備異常'],
-    ['hosts', 'infra', count($bad), '網站監控異常'],
-    ['repair', 'apply', count($openRep), '資訊報修未完成'],
-    ['svc', 'apply', count($svcWait), '服務申請待核准／受理'],
-    ['ai', 'apply', count($aiPending) + count($slPending) + count($cafePending), 'AI／縮址／咖啡廳待處理'],
-    ['meet', 'apply', count($meets), '主任有約（今天起）'],
-  ];
-  // 合計格下方三個小連結，各到自己的區塊（規則二）；三個數字加總等於大字
-  $kpiSub = ['ai' => [['ai', 'AI', count($aiPending)], ['shortlink', '縮址', count($slPending)], ['cafe', '咖啡廳', count($cafePending)]]]; ?>
+  <?php // 摘要列（zC7F3Dr- 項目 A）：數字都用上面各區塊已算好的變數，不另查資料庫；條件與格子在 lib/ops_kpi.php
+  [$kpis, $kpiSub] = kpi_cells(['servers' => $zbBad, 'hosts' => count($bad), 'repair' => count($openRep), 'svc' => count(kpi_svc_wait($svcOpen)),
+      'ai' => count(kpi_undecided($ai)), 'shortlink' => count($slPending), 'cafe' => count($cafePending), 'meet' => count($meets)]); ?>
   <div class="kpi" id="summary">
-    <?php foreach ($kpis as [$anchor, $tab, $n, $label]): ?><div class="kcell <?= $n ? 'hot' : 'zero' ?>"><a href="#<?= h($anchor) ?>" data-tab="<?= h($tab) ?>" data-sec="<?= h($anchor) ?>"><b><?= (int)$n ?></b><span><?= h($label) ?></span></a><?php if (isset($kpiSub[$anchor])): ?><span class="ksub"><?php foreach ($kpiSub[$anchor] as $i => [$sid, $sl, $sn]): ?><?= $i ? '｜' : '' ?><a href="#<?= h($sid) ?>" data-tab="<?= h($tab) ?>" data-sec="<?= h($sid) ?>"><?= h($sl) ?> <?= (int)$sn ?></a><?php endforeach; ?></span><?php endif; ?></div>
-    <?php endforeach; ?>
+    <?= kpi_html($kpis, $kpiSub) ?>
     <?php $svy = survey_stats(); if ($svy['total']): ?><a href="survey.php"><b><?= count($svy['done']) ?>/<?= $svy['total'] ?></b><span>使用調查已填</span></a><?php endif; ?>
   </div>
 
