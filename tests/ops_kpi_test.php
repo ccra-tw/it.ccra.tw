@@ -51,7 +51,8 @@ ok(str_contains(kpi_html([['x', 'apply', 1, '<b>標籤</b>']], []), '&lt;b&gt;�
 
 echo "三、接線（site/ops/index.php）\n";
 $src = file_get_contents("$SITE/ops/index.php");
-ok(str_contains($src, "require '/var/www/it-lib/ops_kpi.php';"), '頁面載入 lib/ops_kpi.php');
+// 閘門與 CI 會把 /var/www/it-lib/ 改指向暫存 lib，所以只比對檔名
+ok(preg_match_all("~require '[^']*/ops_kpi\\.php';~", $src) === 1, '頁面載入 lib/ops_kpi.php');
 foreach ([
     '$openRep = kpi_open_repairs($repairs);' => '報修區塊',
     '$cafePending = kpi_cafe_pending($cafe, $members);' => '咖啡廳區塊',
