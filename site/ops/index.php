@@ -288,11 +288,15 @@ function barcls($v) { return $v === null ? '' : ($v >= 90 ? 'hi' : ($v >= 75 ? '
 /* 數字卡排成一排，有幾張就分幾欄（熊哥 10-05：「可以變成一排」） */
 .kpi{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;margin-top:18px}
 @media (max-width:720px){.kpi{grid-auto-flow:row;grid-template-columns:repeat(2,1fr)}}
-.kpi a{display:block;text-decoration:none;color:inherit;background:var(--panel);border:1px solid var(--edge);border-radius:18px;padding:14px 16px;box-shadow:var(--glow)}
+.kpi>a,.kpi .kcell>a{display:block;text-decoration:none;color:inherit;background:var(--panel);border:1px solid var(--edge);border-radius:18px;padding:14px 16px;box-shadow:var(--glow)}
 .kpi b{display:block;font-size:30px;font-weight:900;line-height:1.1}
 .kpi span{color:var(--muted);font-size:13.5px}
 .kpi .hot b{color:var(--red)}
 .kpi .zero b,.kpi .zero span{color:var(--muted);opacity:.7}
+.kpi .kcell{display:flex;flex-direction:column}
+.kpi .kcell>a{flex:1}
+.kpi .ksub{font-size:12.5px;color:var(--muted);padding:2px 0 0}
+.kpi .ksub a{color:inherit;text-decoration:underline}
 .sec{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
 .sec h2{margin:0;font-size:18px}
 .sec small{color:var(--muted)}
@@ -428,16 +432,19 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
   <?php // 摘要列（zC7F3Dr- 項目 A）：數字都用上面各區塊已算好的變數，不另查資料庫；0 顯示灰色
   $aiPending = array_filter($ai, fn($r) => empty($r['decision']));
   $svcWait = array_filter($svcOpen, fn($r) => in_array($r['status'], ['review', 'intake'], true));
+  // 每格：[區塊 id, 所屬分頁, 數字, 標籤]。href 用原生錨點 #<區塊 id>（沒有 JS 也能跳）；data-tab／data-sec 給項目 B 的 hash 導覽用（PLAN v0.3.1 規則一、二）
   $kpis = [
-    ['servers', $zbBad, '設備異常'],
-    ['hosts', count($bad), '網站監控異常'],
-    ['repair', count($openRep), '資訊報修未完成'],
-    ['svc', count($svcWait), '服務申請待核准／受理'],
-    ['ai', count($aiPending) + count($slPending) + count($cafePending), 'AI／縮址／咖啡廳待處理'],
-    ['meet', count($meets), '主任有約（今天起）'],
-  ]; ?>
+    ['servers', 'infra', $zbBad, '設備異常'],
+    ['hosts', 'infra', count($bad), '網站監控異常'],
+    ['repair', 'apply', count($openRep), '資訊報修未完成'],
+    ['svc', 'apply', count($svcWait), '服務申請待核准／受理'],
+    ['ai', 'apply', count($aiPending) + count($slPending) + count($cafePending), 'AI／縮址／咖啡廳待處理'],
+    ['meet', 'apply', count($meets), '主任有約（今天起）'],
+  ];
+  // 合計格下方三個小連結，各到自己的區塊（規則二）；三個數字加總等於大字
+  $kpiSub = ['ai' => [['ai', 'AI', count($aiPending)], ['shortlink', '縮址', count($slPending)], ['cafe', '咖啡廳', count($cafePending)]]]; ?>
   <div class="kpi" id="summary">
-    <?php foreach ($kpis as [$anchor, $n, $label]): ?><a href="#<?= h($anchor) ?>" class="<?= $n ? 'hot' : 'zero' ?>"><b><?= (int)$n ?></b><span><?= h($label) ?></span></a>
+    <?php foreach ($kpis as [$anchor, $tab, $n, $label]): ?><div class="kcell <?= $n ? 'hot' : 'zero' ?>"><a href="#<?= h($anchor) ?>" data-tab="<?= h($tab) ?>" data-sec="<?= h($anchor) ?>"><b><?= (int)$n ?></b><span><?= h($label) ?></span></a><?php if (isset($kpiSub[$anchor])): ?><span class="ksub"><?php foreach ($kpiSub[$anchor] as $i => [$sid, $sl, $sn]): ?><?= $i ? '｜' : '' ?><a href="#<?= h($sid) ?>" data-tab="<?= h($tab) ?>" data-sec="<?= h($sid) ?>"><?= h($sl) ?> <?= (int)$sn ?></a><?php endforeach; ?></span><?php endif; ?></div>
     <?php endforeach; ?>
     <?php $svy = survey_stats(); if ($svy['total']): ?><a href="survey.php"><b><?= count($svy['done']) ?>/<?= $svy['total'] ?></b><span>使用調查已填</span></a><?php endif; ?>
   </div>
