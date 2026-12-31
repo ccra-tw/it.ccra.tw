@@ -97,3 +97,12 @@ function ops_tabbar_html(array $hot): string {
     }
     return $o . "</nav>\n" . '<p class="empty" id="ov-empty" data-tabs="overview" hidden>目前沒有待處理的事項，其他分頁可看完整清單。</p>';
 }
+
+// ── 收合（zC7F3Dr- 項目 C）──
+// 區塊是 <details class="box secbox">：有待處理加 open；沒有的預設收合，標題後面加「無待處理」。沒有 JS 時照原生方式開合。
+function ops_sec_open(array $hot, string $id): string {
+    return !empty($hot[$id]) ? ' open' : '';
+}
+function ops_sec_nohot(array $hot, string $id): string {
+    return !empty($hot[$id]) ? '' : '<span class="nohot">無待處理</span>';
+}

@@ -1,4 +1,4 @@
-// 戰情室分頁（zC7F3Dr- 項目 B）瀏覽器驗收：對 tests/ops_tabs_page.php 產生的假資料頁跑 PLAN v0.3.2 的 B 項驗收、大沈 12/31 附註四項與 12/31 審查兩項（21～25）。
+// 戰情室分頁（zC7F3Dr- 項目 B、C）瀏覽器驗收：對 tests/ops_tabs_page.php 產生的假資料頁跑 PLAN v0.3.2 的 B 項驗收、大沈 12/31 附註四項與 12/31 審查兩項（21～25）。
 // 不在部署閘門（要瀏覽器）。用法：先產生 tabs_mixed.html／tabs_zero.html 放在同一個本機網站根目錄，
 // 以 Playwright 的 page 呼叫本檔匯出的函式，第二個參數是網站根網址（例如 http://127.0.0.1:8792/）。回傳逐項 PASS／FAIL。
 async (page, BASE = 'http://127.0.0.1:8792/') => {
@@ -40,6 +40,7 @@ async (page, BASE = 'http://127.0.0.1:8792/') => {
   await page.goto(U + '?t=8#tab=overview');
   await page.evaluate(() => { location.hash = 'tab=infra&sec=repair'; }); await page.waitForTimeout(150);
   ok('08 #tab=infra&sec=repair 修正到申請分頁、網址改寫', await sel() === 'apply' && page.url().endsWith('#tab=apply&sec=repair'), page.url());
+  await page.click('#repair button.showall');   // 項目 C：第 6 筆起先藏著，按「顯示全部」才看得到；09 同時驗 showAll 跨自動更新保留
   await page.focus('#repair form[data-row-id="repair-6"] button');
   const y0 = await page.evaluate(() => scrollY); await mark();
   await tick(66000);
@@ -62,6 +63,7 @@ async (page, BASE = 'http://127.0.0.1:8792/') => {
   await page.click('#summary a[data-sec=cafe]'); await page.waitForTimeout(150);
   ok('13 再點同一個摘要格：重新捲到並閃示', await inView('cafe') && await page.evaluate(() => document.getElementById('cafe').classList.contains('secflash')));
   await page.goto(U + '?t=14#tab=apply&sec=repair');
+  await page.click('#repair button.showall');
   await page.focus('#repair form[data-row-id="repair-12"] button');
   await page.evaluate(() => { const old = sessionStorage.setItem.bind(sessionStorage); sessionStorage.setItem = (k, v) => { if (k === 'ops-state') { const o = JSON.parse(v); o.focus.row = o.focus.row.replace('id=12', 'id=99'); v = JSON.stringify(o); } old(k, v); }; window.__m = 1; });
   await tick(66000);
@@ -116,6 +118,44 @@ async (page, BASE = 'http://127.0.0.1:8792/') => {
     ok(`24 ${w} opened 混了非字串：只還原字串那幾個`, await sel() === 'apply' && await page.evaluate(() => document.getElementById('svc-who').open));
     ok(`25 ${w} 21～24 沒有 JS 錯誤`, errs.length === n0, errs.slice(n0).join(';'));
   }
+  // ── 項目 C：收合與「顯示全部」（PLAN C 驗收）──
+  const nC = errs.length;
+  await page.goto(U + '?c=1#tab=apply');
+  const mism = await page.evaluate(() => [...document.querySelectorAll('details.secbox')].filter(d => d.open !== d.dataset.tabs.split(' ').includes('overview')).map(d => d.id));
+  ok('26 有待處理的區塊展開、沒有的收合', mism.length === 0, mism.join(','));
+  const nh = await page.evaluate(() => [...document.querySelectorAll('details.secbox')].filter(d => !d.open).every(d => d.querySelector('summary .nohot')) && [...document.querySelectorAll('details.secbox[open] summary .nohot')].length === 0);
+  ok('27 收合的區塊標題有「無待處理」，展開的沒有', nh);
+  const visRows = id => page.evaluate(id => [...document.querySelectorAll('#' + id + ' > .item')].filter(r => getComputedStyle(r).display !== 'none').length, id);
+  await page.evaluate(() => { document.getElementById('repair').open = true; document.getElementById('ai').open = true; document.getElementById('shortlink').open = true; });
+  const btn = await page.evaluate(() => { const b = document.querySelector('#repair > button.showall'); return b && b.textContent; });
+  ok('28 報修 12 筆：只顯示 5 筆＋「顯示全部（共 12 筆）」', await visRows('repair') === 5 && btn === '顯示全部（共 12 筆）', `vis=${await visRows('repair')} btn=${btn}`);
+  ok('29 AI 3 筆、縮址 0 筆：全部顯示、沒有按鈕', await visRows('ai') === 3 && await visRows('shortlink') === 0 && await page.evaluate(() => !document.querySelector('#ai > button.showall, #shortlink > button.showall')));
+  await page.click('#repair > button.showall');
+  ok('30 按「顯示全部」→ 12 筆都顯示、按鈕消失', await visRows('repair') === 12 && await page.evaluate(() => !document.querySelector('#repair > button.showall')));
+  await page.goto(U + '?c=2#tab=apply'); await page.evaluate(() => { document.getElementById('repair').open = true; });
+  ok('31 重新開頁（navigate）不沿用「顯示全部」', await visRows('repair') === 5);
+  await page.evaluate(() => { const d = document.getElementById('repair'); d.open = false; }); await mark();
+  await tick(66000);
+  ok('32 手動收合有待處理的區塊 → 仍自動更新、更新後保持收合', await reloaded() && await page.evaluate(() => !document.getElementById('repair').open));
+  await page.goto(BASE + 'tabs_zero.html?c=3');
+  const z = await page.evaluate(() => ({ open: [...document.querySelectorAll('details.secbox')].filter(d => d.open).map(d => d.id), ov: !document.getElementById('ov-empty').hidden }));
+  ok('33 全零組：所有區塊收合、總覽顯示「目前沒有待處理」', z.open.length === 0 && z.ov, JSON.stringify(z));
+  await page.screenshot({ path: `${SHOT}c_zero_1280.png` });
+  ok('34 26～33 沒有 JS 錯誤', errs.length === nC, errs.slice(nC).join(';'));
+  const nj = await page.context().browser().newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+  const q = await nj.newPage(); await q.goto(U + '?c=4');
+  const j = await q.evaluate(() => ({ rows: [...document.querySelectorAll('#repair > .item')].filter(r => getComputedStyle(r).display !== 'none').length,
+    bar: getComputedStyle(document.getElementById('tabbar')).display, secs: [...document.querySelectorAll('[data-tabs]')].filter(e => getComputedStyle(e).display === 'none' && e.id !== 'ov-empty').length,
+    btn6: !!document.querySelector('#repair form[data-row-id="repair-6"] button'), btn12: !!document.querySelector('#repair form[data-row-id="repair-12"] button') }));
+  const wasOpen = await q.evaluate(() => document.getElementById('shortlink').open);
+  await q.click('#shortlink > summary'); const nowOpen = await q.evaluate(() => document.getElementById('shortlink').open);
+  await q.click('#repair > summary'); await q.click('#repair > summary');
+  const r6 = await q.locator('#repair form[data-row-id="repair-6"] button').isVisible(), r12 = await q.locator('#repair form[data-row-id="repair-12"] button').isVisible();
+  ok('35 關掉 JS：報修 12 筆全部顯示、沒有分頁列、沒有區塊被藏、第 6／12 筆按鈕看得到', j.rows === 12 && j.bar === 'none' && j.secs === 0 && r6 && r12, JSON.stringify(j) + ` r6=${r6} r12=${r12}`);
+  ok('36 關掉 JS：details 原生開合可用', wasOpen !== nowOpen, `${wasOpen}->${nowOpen}`);
+  await q.screenshot({ path: `${SHOT}c_nojs_1280.png`, fullPage: true }); await nj.close();
+  await page.goto(U + '?c=5#tab=apply&sec=repair'); await page.screenshot({ path: `${SHOT}c_apply_1280.png` });
+
   await page.setViewportSize({ width: 390, height: 844 });
   let over = 0;
   for (const t of ['overview', 'infra', 'apply', 'tasks']) {

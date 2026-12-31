@@ -6,6 +6,22 @@
   var bar = document.getElementById('tabbar');
   document.body.classList.add('tabbed'); bar.hidden = false;
   [].forEach.call(document.querySelectorAll('details'), function (d) { d.dataset.init = d.open ? '1' : '0'; });
+  // 項目 C：區塊超過 5 筆時，第 6 筆起先藏起來、加「顯示全部（共 N 筆）」。伺服器一律輸出全部列，所以沒有 JS 時全看得到
+  var MAX = 5;
+  function rowsOf(box) { return [].slice.call(box.querySelectorAll(':scope > .item')); }
+  function showAll(box) {
+    rowsOf(box).forEach(function (r) { r.classList.remove('morerow'); });
+    var b = box.querySelector(':scope > button.showall'); if (b) b.remove();
+    box.dataset.showall = '1';
+  }
+  [].forEach.call(document.querySelectorAll('details.secbox[id]'), function (box) {
+    var rows = rowsOf(box); if (rows.length <= MAX) return;
+    rows.slice(MAX).forEach(function (r) { r.classList.add('morerow'); });
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'showall';
+    b.textContent = '顯示全部（共 ' + rows.length + ' 筆）';
+    b.addEventListener('click', function () { showAll(box); });
+    rows[MAX - 1].after(b);
+  });
   function secs() { return [].slice.call(document.querySelectorAll('[data-tabs]')); }
   function tabsOf(el) { return (el.getAttribute('data-tabs') || '').split(/\s+/); }
   // 片段編碼損壞（例如只剩半截的 %）時 decodeURIComponent 會丟例外：整段丟棄、回總覽，不能讓初始化中止（大沈 12/31 審查）
@@ -90,9 +106,10 @@
   function go() {
     if (document.hidden || busy()) return;
     var st = { mode: 'refresh', path: location.pathname, search: location.search, hash: location.hash, t: Date.now(), y: window.scrollY,
-      closed: [], opened: [], focus: focusKey(document.activeElement) };
+      closed: [], opened: [], showAll: [], focus: focusKey(document.activeElement) };
     [].forEach.call(document.querySelectorAll('details.secbox[id]'), function (d) {
       if (d.open !== (d.dataset.init === '1')) st[d.open ? 'opened' : 'closed'].push(d.id);
+      if (d.dataset.showall === '1') st.showAll.push(d.id);
     });
     try { sessionStorage.setItem(SKEY, JSON.stringify(st)); } catch (e) {}
     // 用 GET 重載、不新增瀏覽紀錄、不重送表單。網址不帶 hash：只差 hash 的 replace 是頁內跳轉、不會重載，hash 由 ops-state 帶回
@@ -110,6 +127,7 @@
     function ids(a) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }) : []; }   // 不是陣列或混了非字串就不還原那部分
     ids(st.closed).forEach(function (id) { var d = document.getElementById(id); if (d) d.open = false; });
     ids(st.opened).forEach(function (id) { var d = document.getElementById(id); if (d) d.open = true; });
+    ids(st.showAll).forEach(function (id) { var d = document.getElementById(id); if (d && d.matches('details.secbox')) showAll(d); });
     window.scrollTo(0, +st.y || 0);
     restoreFocus(st.focus);
   } else {
