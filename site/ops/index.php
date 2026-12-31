@@ -446,12 +446,11 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     </details></div>
   <p class="autoref" id="autoref">每分鐘自動更新・<?= h(date('H:i:s')) ?></p>
   <?php // 摘要列（zC7F3Dr- 項目 A）：數字都用上面各區塊已算好的變數，不另查資料庫；條件與格子在 lib/ops_kpi.php
-  [$kpis, $kpiSub] = kpi_cells(['servers' => $zbBad, 'hosts' => count($bad), 'repair' => count($openRep), 'svc' => count(kpi_svc_wait($svcOpen)),
-      'ai' => count(kpi_undecided($ai)), 'shortlink' => count($slPending), 'cafe' => count($cafePending), 'meet' => count($meets)]);
-    // 分頁（zC7F3Dr- 項目 B）：每個區塊只輸出一次，data-tabs 標它屬於哪個分頁；有待處理的另加 overview，總覽分頁只顯示這些（PLAN 規則一）
-    $hotN = ['servers' => $zbBad, 'hosts' => count($bad), 'repair' => count($openRep), 'svc' => count(kpi_svc_wait($svcOpen)),
-      'ai' => count(kpi_undecided($ai)), 'shortlink' => count($slPending), 'cafe' => count($cafePending), 'meet' => count($meets),
-      'planner' => (int)($pl['overdue'] ?? 0) + (int)($pl['today'] ?? 0)];
+  $kpiN = ['servers' => $zbBad, 'hosts' => count($bad), 'repair' => count($openRep), 'svc' => count(kpi_svc_wait($svcOpen)),
+      'ai' => count(kpi_undecided($ai)), 'shortlink' => count($slPending), 'cafe' => count($cafePending), 'meet' => count($meets)];
+  [$kpis, $kpiSub] = kpi_cells($kpiN);
+    // 分頁（zC7F3Dr- 項目 B）：每個區塊只輸出一次，data-tabs 標它屬於哪個分頁；有待處理的另加 overview，總覽分頁只顯示這些（PLAN 規則一）。筆數與摘要列同一份
+    $hotN = $kpiN + ['planner' => (int)($pl['overdue'] ?? 0) + (int)($pl['today'] ?? 0)];
     $T = fn(string $id, string $tab) => ops_tabs_attr($hotN, $id, $tab); ?>
   <div class="kpi" id="summary">
     <?= kpi_html($kpis, $kpiSub) ?>
