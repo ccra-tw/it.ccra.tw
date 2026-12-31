@@ -76,3 +76,24 @@ function kpi_html(array $kpis, array $sub): string {
     }
     return $o;
 }
+
+// ── 分頁（zC7F3Dr- 項目 B，PLAN v0.3.2 規則一）──
+// 四個分頁；區塊歸屬同原型 v0.1。總覽不複製區塊：有待處理的區塊在 data-tabs 另加 overview。
+const OPS_TABS = ['overview' => '總覽', 'infra' => '設備與資安', 'apply' => '申請與報修', 'tasks' => '任務與開發'];
+const OPS_TAB_HOT = ['infra' => ['servers', 'hosts'], 'apply' => ['repair', 'svc', 'ai', 'shortlink', 'cafe', 'meet'], 'tasks' => ['planner']];
+
+// 區塊的 data-tabs 屬性（含前導空白）；$hot 是各區塊待處理筆數
+function ops_tabs_attr(array $hot, string $id, string $tab): string {
+    return ' data-tabs="' . (!empty($hot[$id]) ? 'overview ' : '') . htmlspecialchars($tab, ENT_QUOTES, 'UTF-8') . '"';
+}
+
+// 分頁列：預設 hidden，沒有 JS 時不出現（全部區塊照順序顯示）；徽章＝該分頁有待處理的區塊數
+function ops_tabbar_html(array $hot): string {
+    $o = '<nav class="tabbar" id="tabbar" role="tablist" aria-label="戰情室分頁" hidden>';
+    foreach (OPS_TABS as $k => $label) {
+        $n = count(array_filter(OPS_TAB_HOT[$k] ?? [], fn($id) => !empty($hot[$id])));
+        $o .= '<a role="tab" href="#tab=' . $k . '" data-tab="' . $k . '">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8')
+            . ($n ? '<span class="tbadge" title="有待處理的區塊數">' . $n . '</span>' : '') . '</a>';
+    }
+    return $o . "</nav>\n" . '<p class="empty" id="ov-empty" data-tabs="overview" hidden>目前沒有待處理的事項，其他分頁可看完整清單。</p>';
+}

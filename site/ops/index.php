@@ -286,6 +286,18 @@ function barcls($v) { return $v === null ? '' : ($v >= 90 ? 'hi' : ($v >= 75 ? '
 <script src="/assets/push.js?v=dev" defer></script>
 <style>
   .autoref{margin:-4px 0 10px;font-size:12.5px;color:var(--muted);text-align:right}
+/* 分頁（zC7F3Dr- 項目 B）：沒有 JS 時分頁列不出現、全部區塊照順序顯示；JS 在 body 加 tabbed 後才只顯示目前分頁 */
+.tabbar{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 4px;border-bottom:1px solid var(--edge)}
+@media (max-width:640px){.tabbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tabbar a{white-space:nowrap;padding:9px 11px}}   /* 手機：分頁列一排、可左右滑，不折成兩行 */
+.tabbar[hidden]{display:none}   /* display:flex 會蓋過 hidden 屬性，沒有 JS 時分頁列要真的不出現 */
+.tabbar a{padding:9px 14px;border-radius:12px 12px 0 0;text-decoration:none;color:var(--muted);font-weight:700;border:1px solid transparent;border-bottom:none;margin-bottom:-1px}
+.tabbar a[aria-selected=true]{color:inherit;background:var(--panel);border-color:var(--edge)}
+.tabbar a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.tabbar .tbadge{display:inline-block;min-width:1.4em;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;text-align:center}
+body.tabbed [data-tabs]:not(.tab-on){display:none}
+.secflash h2{animation:secflash 1.4s ease-out}
+@keyframes secflash{0%{background:color-mix(in srgb,var(--yellow) 55%,transparent)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.secflash h2{animation:none;outline:2px solid var(--yellow)}}
 /* 數字卡排成一排，有幾張就分幾欄（熊哥 10-05：「可以變成一排」） */
 .kpi{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;margin-top:18px}
 @media (max-width:720px){.kpi{grid-auto-flow:row;grid-template-columns:repeat(2,1fr)}}
@@ -434,14 +446,21 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     </details></div>
   <p class="autoref" id="autoref">每分鐘自動更新・<?= h(date('H:i:s')) ?></p>
   <?php // 摘要列（zC7F3Dr- 項目 A）：數字都用上面各區塊已算好的變數，不另查資料庫；條件與格子在 lib/ops_kpi.php
-  [$kpis, $kpiSub] = kpi_cells(['servers' => $zbBad, 'hosts' => count($bad), 'repair' => count($openRep), 'svc' => count(kpi_svc_wait($svcOpen)),
-      'ai' => count(kpi_undecided($ai)), 'shortlink' => count($slPending), 'cafe' => count($cafePending), 'meet' => count($meets)]); ?>
+  $kpiN = ['servers' => $zbBad, 'hosts' => count($bad), 'repair' => count($openRep), 'svc' => count(kpi_svc_wait($svcOpen)),
+      'ai' => count(kpi_undecided($ai)), 'shortlink' => count($slPending), 'cafe' => count($cafePending), 'meet' => count($meets)];
+  [$kpis, $kpiSub] = kpi_cells($kpiN);
+    // 分頁（zC7F3Dr- 項目 B）：每個區塊只輸出一次，data-tabs 標它屬於哪個分頁；有待處理的另加 overview，總覽分頁只顯示這些（PLAN 規則一）。筆數與摘要列同一份
+    $hotN = $kpiN + ['planner' => (int)($pl['overdue'] ?? 0) + (int)($pl['today'] ?? 0)];
+    $T = fn(string $id, string $tab) => ops_tabs_attr($hotN, $id, $tab); ?>
   <div class="kpi" id="summary">
     <?= kpi_html($kpis, $kpiSub) ?>
     <?php $svy = survey_stats(); if ($svy['total']): ?><a href="survey.php"><b><?= count($svy['done']) ?>/<?= $svy['total'] ?></b><span>使用調查已填</span></a><?php endif; ?>
   </div>
 
-  <div class="box" id="planner">
+  <?= ops_tabbar_html($hotN) ?>
+  <p class="empty" id="ov-empty" data-tabs="overview" hidden>目前沒有待處理的事項，其他分頁可看完整清單。</p>
+
+  <div class="box" id="planner"<?= $T('planner', 'tasks') ?>>
     <div class="sec"><h2>📋 Planner 任務（資訊部共同事務）</h2><small><?= $pl ? '更新於 ' . h(substr($pl['updated_at'], 11, 5)) . '・每小時更新' : '尚無資料' ?>・<a href="<?= h(PLANNER_URL) ?>" target="_blank" rel="noopener">開啟 Planner</a></small></div>
     <?php if ($pl):
       // 已按「完成」但 Planner 還沒同步的任務：數字與清單先照「已完成」呈現（熊哥 10-05：「完成按鈕要能跟卡連動」）
@@ -500,23 +519,23 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <?php endif; ?>
   </div>
 
-  <a class="box hostbox" href="dev.php" id="devprojects">
+  <a class="box hostbox" href="dev.php" id="devprojects" data-tabs="tasks">
     <div class="sec" style="margin:0"><h2>🧩 開發案狀態</h2><small>查看開發案狀態 →</small></div>
   </a>
 
-  <a class="box hostbox" href="pc.php" id="pcinv">
+  <a class="box hostbox" href="pc.php" id="pcinv" data-tabs="infra">
     <div class="sec" style="margin:0"><h2>💻 個人電腦</h2><small>GLPI 回報與未裝 GLPI 的電腦 →</small></div>
   </a>
 
-  <a class="box hostbox" href="security.php" id="security">
+  <a class="box hostbox" href="security.php" id="security" data-tabs="infra">
     <div class="sec" style="margin:0"><h2>🛡️ 資安戰情</h2><small>設備告警、Cloudflare 擋下、各主機未結資安問題、備份 →</small></div>
   </a>
 
-  <a class="box hostbox" href="systems.php" id="systems">
+  <a class="box hostbox" href="systems.php" id="systems" data-tabs="tasks">
     <div class="sec" style="margin:0"><h2>🚀 已上線系統</h2><small>查看已上線系統 →</small></div>
   </a>
 
-  <a class="box hostbox <?= $bad ? 'bad' : 'good' ?>" href="/status/" id="hosts">
+  <a class="box hostbox <?= $bad ? 'bad' : 'good' ?>" href="/status/" id="hosts"<?= $T('hosts', 'infra') ?>>
     <div class="sec" style="margin:0"><h2><?= $bad ? '🔴' : '🟢' ?> 網站監控</h2><small><?= $up ? '更新於 ' . h(date('H:i', $up['at'])) : '' ?>　點這裡看詳情 →</small></div>
     <?php if (!$up): ?><p class="err"><?= h($upErr) ?></p>
     <?php else: ?>
@@ -527,7 +546,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
   </a>
 
   <!-- 設備監控（Zabbix；熊哥 10-04 定名，不叫主機監控）：一張卡、左右兩欄（左主機、右防火牆），有問題的才列出來（熊哥 10-04） -->
-  <div class="box hostbox <?= $zbBad ? 'bad' : 'good' ?>" id="servers">
+  <div class="box hostbox <?= $zbBad ? 'bad' : 'good' ?>" id="servers"<?= $T('servers', 'infra') ?>>
     <div class="sec" style="margin:0"><h2><?= $zbBad ? '🔴' : '🟢' ?> 設備監控</h2><small><a href="https://mon.ccra.tw/" target="_blank" rel="noopener">Zabbix<?= $zb ? '　更新於 ' . h(date('H:i', $zb['at'])) : '' ?>　點這裡看詳情 →</a>　<a href="hostlog.php">📝 主機操作紀錄 →</a></small></div>
     <?php if (!$zb): ?><p class="err"><?= h($zbErr) ?></p>
     <?php else: ?>
@@ -564,7 +583,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <?php endif; ?>
   </div>
 
-  <div class="box" id="repair">
+  <div class="box" id="repair"<?= $T('repair', 'apply') ?>>
     <div class="sec"><h2>🛠️ 資訊報修</h2><small>未完成在前，越急越前面；新報修貼 Teams 報修頻道並開 Planner 任務（資訊部共同事務），指派後掛上負責人</small></div>
     <?php if (!$repairs): ?><p class="empty">目前沒有報修。</p><?php endif; ?>
     <?php foreach ($repairs as $r): $files = json_decode($r['files'] ?: '[]', true); ?>
@@ -598,7 +617,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <?php endforeach; ?>
   </div>
 
-  <div class="box" id="svc">
+  <div class="box" id="svc"<?= $T('svc', 'apply') ?>>
     <div class="sec"><h2>📝 資訊服務申請</h2><small>待受理的由資訊部按「受理」（受理人即負責人），做完按「完成」通知申請人</small></div>
     <?php $SVT = svc_types(); ?>
     <form method="get" action="./#svc" class="act svcf">
@@ -663,7 +682,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     </details>
   </div>
 
-  <div class="box" id="ai">
+  <div class="box" id="ai"<?= $T('ai', 'apply') ?>>
     <div class="sec"><h2>✨ AI 工具使用申請</h2><small>主任在這裡核准／不核准並留意見，結果一小時內寄給申請人</small></div>
     <?php if (!$ai): ?><p class="empty">目前沒有申請。</p><?php endif; ?>
     <?php foreach ($ai as $r): ?>
@@ -688,7 +707,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <?php endforeach; ?>
   </div>
 
-  <div class="box" id="shortlink">
+  <div class="box" id="shortlink"<?= $T('shortlink', 'apply') ?>>
     <div class="sec"><h2>🔗 CCRA 縮址服務權限</h2><small>主任核准後一小時內開通（加進 M365 登入名單）並寄信通知；移除也一樣一小時內生效</small></div>
     <?php if (!$slApply): ?><p class="empty">目前沒有申請。</p><?php endif; ?>
     <?php foreach ($slApply as $r): ?>
@@ -723,7 +742,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     </details>
   </div>
 
-  <div class="box" id="cafe">
+  <div class="box" id="cafe"<?= $T('cafe', 'apply') ?>>
     <div class="sec"><h2>☕ 咖啡廳加入申請</h2><small>在 Teams 加入頻道後自動變成「已加入」；不同意就婉拒並寫理由</small></div>
     <?php if (!$cafe): ?><p class="empty">目前沒有申請。</p><?php endif; ?>
     <?php foreach ($cafe as $r): $in = in_array(strtolower($r['email']), $members, true); ?>
@@ -741,7 +760,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <?php endforeach; ?>
   </div>
 
-  <div class="box" id="meet">
+  <div class="box" id="meet"<?= $T('meet', 'apply') ?>>
     <div class="sec"><h2>📅 與資訊部主任有約</h2><small>今天起的預約；主任可確認（附一句話）或取消／請改期（撤回邀請並附理由）</small></div>
     <?php if (!$meets): ?><p class="empty">目前沒有預約。</p><?php endif; ?>
     <?php foreach ($meets as $r): $s = strtotime($r['start']); ?>
@@ -761,31 +780,6 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
 
   <section class="live" id="live" data-full aria-label="誰在線上與彈幕" hidden></section>
 </main>
-<script>
-// 開著就能看最新數字（熊哥 2026-10-04）：每 60 秒重新載入（監控資料快取也是 60 秒）。
-// 正在填指派／處理說明、或展開了使用計畫時先不刷，免得打到一半被洗掉；分頁在背景時不刷，切回來若已過期就立刻刷。
-(function () {
-  var EVERY = 60000, last = Date.now(), KEY = 'ops-scroll';
-  try { var y = sessionStorage.getItem(KEY); if (y !== null) { sessionStorage.removeItem(KEY); window.scrollTo(0, +y); } } catch (e) {}
-  function busy() {
-    var a = document.activeElement;
-    var dirty = [].some.call(document.querySelectorAll('form.act input[type=text], form.act select'), function (f) {
-      return f.tagName === 'SELECT' ? !f.options[f.selectedIndex].defaultSelected && f.selectedIndex !== 0 : f.value !== f.defaultValue;
-    });
-    var dm = document.querySelector('#live input');   // 彈幕打到一半也不要刷掉
-    return dirty || (dm && dm.value) || (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) || document.querySelector('details[open]');
-  }
-  function go() {
-    if (document.hidden || busy()) return;
-    try { sessionStorage.setItem(KEY, String(window.scrollY)); } catch (e) {}
-    location.replace(location.pathname + location.search);   // 用 GET 重載，不會重送剛才的表單
-  }
-  setInterval(function () { if (Date.now() - last >= EVERY) go(); }, 5000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - last >= EVERY) go(); });
-  var el = document.getElementById('autoref');
-  var txt = el && el.textContent;
-  setInterval(function () { if (el) el.textContent = busy() ? '編輯中，暫停自動更新' : txt; }, 2000);
-})();
-</script>
+<script src="/assets/ops_tabs.js?v=<?= (int)@filemtime(__DIR__ . '/../assets/ops_tabs.js') ?>"></script>
 </body>
 </html>
