@@ -1,0 +1,103 @@
+// 戰情室分頁（zC7F3Dr- 項目 B）瀏覽器驗收：對 tests/ops_tabs_page.php 產生的假資料頁跑 PLAN v0.3.2 的 B 項驗收與大沈 12/31 附註四項。
+// 不在部署閘門（要瀏覽器）。用法：先產生 tabs_mixed.html／tabs_zero.html 放在同一個本機網站根目錄，
+// 以 Playwright 的 page 呼叫本檔匯出的函式，第二個參數是網站根網址（例如 http://127.0.0.1:8792/）。回傳逐項 PASS／FAIL。
+async (page, BASE = 'http://127.0.0.1:8792/') => {
+  const U = BASE + 'tabs_mixed.html';
+  const R = [];
+  const ok = (name, cond, info) => R.push((cond ? 'PASS ' : 'FAIL ') + name + (info ? ' — ' + info : ''));
+  const errs = []; page.on('pageerror', e => errs.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.clock.install();
+  const vis = () => page.evaluate(() => [...document.querySelectorAll('[data-tabs]')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.id).join(','));
+  const sel = () => page.evaluate(() => { const a = document.querySelector('#tabbar a[aria-selected=true]'); return a && a.dataset.tab; });
+  const inView = id => page.evaluate(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.top >= -2 && r.top < innerHeight; }, id);
+  const mark = () => page.evaluate(() => { window.__m = 1; });
+  const reloaded = async () => (await page.evaluate(() => window.__m)) !== 1;
+  const tick = async (ms) => { await page.clock.fastForward(ms); await page.waitForTimeout(400); await page.waitForLoadState('load'); await page.waitForTimeout(300); };
+  const SHOT = 'C:/Users/Black/.claude/work/ops_ux/snap/';
+
+  await page.goto(U + '?t=1');
+  ok('01 無 hash＝總覽，只顯示有待處理的區塊', await sel() === 'overview', await vis());
+  const dup = await page.evaluate(() => { const c = {}; document.querySelectorAll('[id]').forEach(e => c[e.id] = (c[e.id] || 0) + 1); return Object.entries(c).filter(([k, v]) => v > 1); });
+  ok('02 每個 id 只出現一次', dup.length === 0, JSON.stringify(dup));
+  for (const t of ['infra', 'apply', 'tasks', 'overview']) {
+    await page.click(`#tabbar a[data-tab=${t}]`); await page.waitForTimeout(150);
+    ok('03 分頁 ' + t, await sel() === t && page.url().endsWith('#tab=' + t), await vis());
+    await page.screenshot({ path: `${SHOT}b_tab_${t}_1280.png` });
+  }
+  await page.click('#summary a[data-sec=cafe]'); await page.waitForTimeout(150);
+  ok('04 摘要咖啡廳→申請分頁、捲到咖啡廳', await sel() === 'apply' && page.url().endsWith('#tab=apply&sec=cafe') && await inView('cafe'), page.url());
+  await page.reload();
+  ok('05 F5 重新整理仍在申請、咖啡廳在畫面', await sel() === 'apply' && await inView('cafe'));
+  await page.goto(U + '?t=6#tab=overview');
+  await page.click('#summary a[data-sec=repair]'); await page.waitForTimeout(150);
+  await page.click('#tabbar a[data-tab=infra]'); await page.waitForTimeout(150);
+  await page.goBack(); await page.waitForTimeout(150); const h1 = new URL(page.url()).hash; const s1 = await sel();
+  await page.goBack(); await page.waitForTimeout(150); const h2 = new URL(page.url()).hash; const s2 = await sel();
+  ok('06 總覽→報修→設備分頁，上一頁兩次依序回報修、總覽', h1 === '#tab=apply&sec=repair' && s1 === 'apply' && h2 === '#tab=overview' && s2 === 'overview', [h1, s1, h2, s2].join(' '));
+  await page.goto(U + '?t=7#tab=xxx');
+  ok('07 #tab=xxx 顯示總覽', await sel() === 'overview');
+  await page.goto(U + '?t=8#tab=overview');
+  await page.evaluate(() => { location.hash = 'tab=infra&sec=repair'; }); await page.waitForTimeout(150);
+  ok('08 #tab=infra&sec=repair 修正到申請分頁、網址改寫', await sel() === 'apply' && page.url().endsWith('#tab=apply&sec=repair'), page.url());
+  await page.focus('#repair form[data-row-id="repair-6"] button');
+  const y0 = await page.evaluate(() => scrollY); await mark();
+  await tick(66000);
+  const f = await page.evaluate(() => { const f = document.activeElement.closest && document.activeElement.closest('form'); return f && f.dataset.rowId; });
+  const y1 = await page.evaluate(() => scrollY);
+  ok('09 自動更新真的重載，仍在申請、焦點報修第 6 筆、捲動不變、hash 不變', await reloaded() && await sel() === 'apply' && f === 'repair-6' && Math.abs(y1 - y0) < 3 && page.url().endsWith('#tab=apply&sec=repair'), `reloaded=${await reloaded()} focus=${f} y ${y0}->${y1}`);
+  await page.goBack(); await page.waitForTimeout(150);
+  ok('10 上一頁回到輸入前，中間沒有多一筆 infra', new URL(page.url()).hash === '#tab=overview', page.url());
+  await page.goto(U + '?t=11#tab=apply&sec=svc');
+  await page.evaluate(() => { document.getElementById('svc-who').open = true; }); await mark();
+  await tick(66000);
+  const b1 = await page.evaluate(() => document.getElementById('autoref').textContent);
+  ok('11 手開區塊內小項目（初始關閉）→ 暫停更新', !(await reloaded()) && b1.includes('暫停'), b1);
+  await page.goto(U + '?t=12#tab=infra');
+  await page.evaluate(() => { document.querySelector('#servers details.zh').open = false; }); await mark();
+  await tick(66000);
+  ok('12 手動收合伺服器預設展開的異常主機 → 仍自動更新', await reloaded() && await sel() === 'infra');
+  await page.goto(U + '?t=13#tab=apply&sec=cafe'); await page.waitForTimeout(150);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.click('#summary a[data-sec=cafe]'); await page.waitForTimeout(150);
+  ok('13 再點同一個摘要格：重新捲到並閃示', await inView('cafe') && await page.evaluate(() => document.getElementById('cafe').classList.contains('secflash')));
+  await page.goto(U + '?t=14#tab=apply&sec=repair');
+  await page.focus('#repair form[data-row-id="repair-12"] button');
+  await page.evaluate(() => { const old = sessionStorage.setItem.bind(sessionStorage); sessionStorage.setItem = (k, v) => { if (k === 'ops-state') { const o = JSON.parse(v); o.focus.row = o.focus.row.replace('id=12', 'id=99'); v = JSON.stringify(o); } old(k, v); }; window.__m = 1; });
+  await tick(66000);
+  const fa = await page.evaluate(() => document.activeElement.tagName + ':' + (document.activeElement.closest('form') ? document.activeElement.closest('form').dataset.rowId : ''));
+  ok('14 焦點所在列在更新後消失 → 不跳到別列', await reloaded() && fa.startsWith('BODY') && await sel() === 'apply', fa);
+  await page.goto(U + '?t=15a');
+  await page.evaluate(() => sessionStorage.setItem('ops-state', '{broken'));
+  await page.goto(U + '?t=15b#tab=apply&sec=cafe');
+  ok('15 損壞的 ops-state 丟棄並清掉，照 navigate', await sel() === 'apply' && await inView('cafe') && await page.evaluate(() => sessionStorage.getItem('ops-state') === null));
+  await page.evaluate(() => sessionStorage.setItem('ops-state', JSON.stringify({ mode: 'refresh', path: location.pathname, search: '?t=16', hash: '#tab=infra', t: Date.now() - 300000, y: 0 })));
+  await page.goto(U + '?t=16');
+  ok('16 過期的 ops-state 丟棄', await sel() === 'overview');
+  await page.evaluate(() => sessionStorage.setItem('ops-state', JSON.stringify({ mode: 'refresh', path: location.pathname, search: '?t=other', hash: '#tab=infra', t: Date.now(), y: 0 })));
+  await page.goto(U + '?t=17');
+  ok('17 查詢不符的 ops-state 丟棄', await sel() === 'overview');
+  const ctx = await page.context().browser().newContext({ javaScriptEnabled: false });
+  const p2 = await ctx.newPage(); await p2.goto(U + '?t=18#cafe');
+  const tb = await p2.locator('#tabbar').isVisible();
+  const shown = await p2.locator('[data-tabs]:visible').count();
+  const all = await p2.locator('[data-tabs]').count();
+  await p2.screenshot({ path: `${SHOT}b_nojs_1280.png` });
+  await ctx.close();
+  ok('18 沒有 JS：沒有分頁列、全部區塊照順序顯示', !tb && shown === all - 1, `tabbar=${tb} shown=${shown}/${all}（ov-empty 本來就隱藏）`);
+  await page.goto(BASE + 'tabs_zero.html?t=19');
+  const ov = await page.evaluate(() => !document.getElementById('ov-empty').hidden);
+  await page.screenshot({ path: `${SHOT}b_zero_overview_1280.png` });
+  await page.click('#summary a[data-sec=cafe]'); await page.waitForTimeout(150);
+  ok('19 全零：總覽顯示「目前沒有待處理」；點咖啡廳 0 → 申請分頁捲到', ov && await sel() === 'apply' && await inView('cafe') && page.url().endsWith('#tab=apply&sec=cafe'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  let over = 0;
+  for (const t of ['overview', 'infra', 'apply', 'tasks']) {
+    await page.goto(U + '?m=' + t + '#tab=' + t); await page.screenshot({ path: `${SHOT}b_tab_${t}_390.png` });
+    over = Math.max(over, await page.evaluate(() => document.documentElement.scrollWidth - innerWidth));
+  }
+  ok('20 手機 390 四個分頁皆無水平溢出', over <= 0, 'overflow=' + over);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  ok('00 全程沒有 JS 錯誤', errs.length === 0, errs.join(';'));
+  return R.join('\n');
+}
