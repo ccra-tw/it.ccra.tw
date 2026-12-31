@@ -94,6 +94,8 @@ $js = (string)@file_get_contents("$SITE/assets/ops_tabs.js");
 ok(str_contains($js, "location.replace(location.pathname + location.search);") && str_contains($js, "SKEY = 'ops-state'"), 'ops_tabs.js：重載不帶 hash（只差 hash 不會重載），hash 由 ops-state 帶回');
 ok(str_contains($js, "sessionStorage.removeItem(SKEY); st = JSON.parse("), 'ops_tabs.js：ops-state 先刪再解析（損壞的也清掉）');
 ok(str_contains($js, "d.open && d.dataset.init === '0'") && !str_contains($js, "document.querySelector('details[open]')"), 'ops_tabs.js：忙碌只看「目前開啟且初始關閉」的小 details');
+ok(str_contains($js, "} catch (e) { return { tab: '', sec: '', bad: true }; }") && str_contains($js, "if (o.bad) history.replaceState("), 'ops_tabs.js：片段解碼失敗丟棄並回總覽，不中止初始化（大沈 12/31）');
+ok(str_contains($js, "Array.isArray(a) ? a.filter(") && !str_contains($js, "(st.closed || []).forEach"), 'ops_tabs.js：closed／opened 先確認是陣列、只取字串（大沈 12/31）');
 ok(str_contains($src, '.tabbar[hidden]{display:none}'), '分頁列的 display:flex 不會蓋過 hidden');
 
 echo ($fail ? "🔴 失敗 {$fail}／{$n}\n" : "✅ 全部通過 {$n} 項\n");

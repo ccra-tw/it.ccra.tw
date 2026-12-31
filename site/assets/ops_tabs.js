@@ -8,10 +8,13 @@
   [].forEach.call(document.querySelectorAll('details'), function (d) { d.dataset.init = d.open ? '1' : '0'; });
   function secs() { return [].slice.call(document.querySelectorAll('[data-tabs]')); }
   function tabsOf(el) { return (el.getAttribute('data-tabs') || '').split(/\s+/); }
+  // 片段編碼損壞（例如只剩半截的 %）時 decodeURIComponent 會丟例外：整段丟棄、回總覽，不能讓初始化中止（大沈 12/31 審查）
   function parse(h) {
-    h = (h || '').replace(/^#/, ''); var o = { tab: '', sec: '' };
-    if (h.indexOf('=') < 0) { o.sec = decodeURIComponent(h); return o; }
-    h.split('&').forEach(function (kv) { var p = kv.split('='); if (p[0] === 'tab' || p[0] === 'sec') o[p[0]] = decodeURIComponent(p[1] || ''); });
+    h = (h || '').replace(/^#/, ''); var o = { tab: '', sec: '', bad: false };
+    try {
+      if (h.indexOf('=') < 0) { o.sec = decodeURIComponent(h); return o; }
+      h.split('&').forEach(function (kv) { var p = kv.split('='); if (p[0] === 'tab' || p[0] === 'sec') o[p[0]] = decodeURIComponent(p[1] || ''); });
+    } catch (e) { return { tab: '', sec: '', bad: true }; }
     return o;
   }
   function fmt(tab, sec) { return '#tab=' + tab + (sec ? '&sec=' + encodeURIComponent(sec) : ''); }
@@ -26,6 +29,7 @@
   }
   function applyHash(mode) {
     var o = parse(location.hash), tab = TABS.indexOf(o.tab) >= 0 ? o.tab : 'overview';
+    if (o.bad) history.replaceState(null, '', location.pathname + location.search);   // 損壞的片段從網址拿掉，之後的自動更新也不會帶回來
     var el = o.sec ? document.getElementById(o.sec) : null;
     if (mode === 'navigate' && el && el.hasAttribute('data-tabs') && tabsOf(el).indexOf(tab) < 0) {
       tab = tabsOf(el).filter(function (t) { return t !== 'overview'; })[0] || 'overview';   // 第 4 步：sec 不屬於該分頁，改到它所屬的分頁
@@ -103,8 +107,9 @@
       && typeof st.hash === 'string' && /^(#[\w=&%.-]*)?$/.test(st.hash) && Date.now() - st.t < 120000 && Date.now() >= st.t) {
     if (st.hash) history.replaceState(null, '', location.pathname + location.search + st.hash);
     applyHash('refresh');
-    (st.closed || []).forEach(function (id) { var d = document.getElementById(id); if (d) d.open = false; });
-    (st.opened || []).forEach(function (id) { var d = document.getElementById(id); if (d) d.open = true; });
+    function ids(a) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }) : []; }   // 不是陣列或混了非字串就不還原那部分
+    ids(st.closed).forEach(function (id) { var d = document.getElementById(id); if (d) d.open = false; });
+    ids(st.opened).forEach(function (id) { var d = document.getElementById(id); if (d) d.open = true; });
     window.scrollTo(0, +st.y || 0);
     restoreFocus(st.focus);
   } else {

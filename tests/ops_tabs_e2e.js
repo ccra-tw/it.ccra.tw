@@ -1,4 +1,4 @@
-// 戰情室分頁（zC7F3Dr- 項目 B）瀏覽器驗收：對 tests/ops_tabs_page.php 產生的假資料頁跑 PLAN v0.3.2 的 B 項驗收與大沈 12/31 附註四項。
+// 戰情室分頁（zC7F3Dr- 項目 B）瀏覽器驗收：對 tests/ops_tabs_page.php 產生的假資料頁跑 PLAN v0.3.2 的 B 項驗收、大沈 12/31 附註四項與 12/31 審查兩項（21～25）。
 // 不在部署閘門（要瀏覽器）。用法：先產生 tabs_mixed.html／tabs_zero.html 放在同一個本機網站根目錄，
 // 以 Playwright 的 page 呼叫本檔匯出的函式，第二個參數是網站根網址（例如 http://127.0.0.1:8792/）。回傳逐項 PASS／FAIL。
 async (page, BASE = 'http://127.0.0.1:8792/') => {
@@ -90,6 +90,32 @@ async (page, BASE = 'http://127.0.0.1:8792/') => {
   await page.screenshot({ path: `${SHOT}b_zero_overview_1280.png` });
   await page.click('#summary a[data-sec=cafe]'); await page.waitForTimeout(150);
   ok('19 全零：總覽顯示「目前沒有待處理」；點咖啡廳 0 → 申請分頁捲到', ov && await sel() === 'apply' && await inView('cafe') && page.url().endsWith('#tab=apply&sec=cafe'));
+  // 21～24：大沈 12/31 審查——片段編碼損壞不能讓初始化中止；ops-state 的 closed／opened 不是陣列不還原（兩種寬度都走）
+  for (const [w, h] of [[1280, 800], [390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const n0 = errs.length;
+    for (const bad of ['#sec=%', '#tab=apply&sec=%E4', '#%']) {
+      await page.goto(U + '?b=' + w + encodeURIComponent(bad) + bad);
+      const v = await vis();
+      await mark(); await tick(65000);
+      ok(`21 ${w} 直接開 ${bad}：顯示總覽、片段已拿掉、計時器有註冊（65 秒後重載）`,
+        await sel() === 'overview' && v.length > 0 && new URL(page.url()).hash === '' && await reloaded(), v);
+    }
+    await page.goto(U + '?shot=' + w + '#sec=%'); await page.waitForTimeout(300); await page.screenshot({ path: `${SHOT}b_badhash_${w}.png` });   // 重新開一次再截（自動更新重載中途截圖會是空白）
+    await page.goto(U + '?r=' + w + '#tab=overview');
+    await page.evaluate(() => sessionStorage.setItem('ops-state', JSON.stringify({ mode: 'refresh', path: location.pathname, search: location.search.replace(/^\?r/, '?q'), hash: '#sec=%', t: Date.now(), y: 0 })));
+    await page.goto(U + '?q=' + w);
+    await mark(); await tick(65000);
+    ok(`22 ${w} 自動更新回來帶損壞片段：總覽、不中止、計時器有註冊`, await sel() === 'overview' && await reloaded());
+    await page.goto(U + '?s=' + w + '#tab=apply');
+    await page.evaluate(() => sessionStorage.setItem('ops-state', JSON.stringify({ mode: 'refresh', path: location.pathname, search: location.search.replace(/^\?s/, '?p'), hash: '#tab=apply', t: Date.now(), y: 0, closed: { a: 1 }, opened: 'svc-who' })));
+    await page.goto(U + '?p=' + w);
+    ok(`23 ${w} closed／opened 不是陣列：照常還原分頁、不還原開合`, await sel() === 'apply' && !(await page.evaluate(() => document.getElementById('svc-who').open)), await vis());
+    await page.evaluate(() => sessionStorage.setItem('ops-state', JSON.stringify({ mode: 'refresh', path: location.pathname, search: '?o=' + innerWidth, hash: '#tab=apply', t: Date.now(), y: 0, closed: [], opened: ['svc-who', 7, null] })));
+    await page.goto(U + '?o=' + w);
+    ok(`24 ${w} opened 混了非字串：只還原字串那幾個`, await sel() === 'apply' && await page.evaluate(() => document.getElementById('svc-who').open));
+    ok(`25 ${w} 21～24 沒有 JS 錯誤`, errs.length === n0, errs.slice(n0).join(';'));
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   let over = 0;
   for (const t of ['overview', 'infra', 'apply', 'tasks']) {
