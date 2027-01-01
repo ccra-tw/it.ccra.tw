@@ -15,11 +15,12 @@ $css = '<style>' . file_get_contents("$SITE/assets/site.css") . "\n" . file_get_
 $cnt = ops_kpi_counts($fx, $today);
 [$kpis, $sub] = kpi_cells($cnt);
 $hot = $cnt + ['planner' => $set === 'zero' ? 0 : 2];
-$secs = [   // id => [分頁, 標題, 列數]
+const LINKBOX = ['devprojects', 'pcinv', 'security', 'systems', 'hosts'];   // 正式頁是 <a> 卡片、不收合
+$secs = [   // id => [分頁, 標題, 列數]（項目 C：縮址 0 列、AI 3 列、報修 12 列，看收合與「顯示全部」）
     'planner' => ['tasks', 'Planner 任務', 3], 'devprojects' => ['tasks', '開發案狀態', 0], 'pcinv' => ['infra', '個人電腦', 0],
     'security' => ['infra', '資安戰情', 0], 'systems' => ['tasks', '已上線系統', 0], 'hosts' => ['infra', '網站監控', 2], 'servers' => ['infra', '設備監控', 2],
     'repair' => ['apply', '資訊報修', 12], 'svc' => ['apply', '資訊服務申請', 3], 'ai' => ['apply', 'AI 工具申請', 3],
-    'shortlink' => ['apply', '縮址申請', 2], 'cafe' => ['apply', '咖啡廳加入申請', 2], 'meet' => ['apply', '主任有約', 2],
+    'shortlink' => ['apply', '縮址申請', 0], 'cafe' => ['apply', '咖啡廳加入申請', 2], 'meet' => ['apply', '主任有約', 2],
 ];
 ?><!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -33,18 +34,18 @@ $secs = [   // id => [分頁, 標題, 列數]
 <?= kpi_html($kpis, $sub) ?>
 </div>
 <?= ops_tabbar_html($hot) ?>
-<?php foreach ($secs as $id => [$tab, $title, $rows]): ?>
-<div class="box fake" id="<?= $e($id) ?>"<?= ops_tabs_attr($hot, $id, $tab) ?>>
-  <div class="sec"><h2><?= $e($title) ?></h2><small>分頁 <?= $e($tab) ?>・待處理 <?= (int)($hot[$id] ?? 0) ?></small></div>
+<?php foreach ($secs as $id => [$tab, $title, $rows]): $col = !in_array($id, LINKBOX, true); $tag = $col ? 'details' : 'div'; ?>
+<<?= $tag ?> class="box fake<?= $col ? ' secbox' : '' ?>" id="<?= $e($id) ?>"<?= ops_tabs_attr($hot, $id, $tab) ?><?= $col ? ops_sec_open($hot, $id) : '' ?>>
+  <<?= $col ? 'summary' : 'div' ?> class="sec"><h2><?= $e($title) ?></h2><small>分頁 <?= $e($tab) ?>・待處理 <?= (int)($hot[$id] ?? 0) ?>・<?= $rows ?> 列</small><?= $col ? ops_sec_nohot($hot, $id) : '' ?></<?= $col ? 'summary' : 'div' ?>>
   <?php if ($id === 'svc'): ?><details id="svc-who"><summary>依同工查歷年申請</summary><p>（替身）</p></details><?php endif; ?>
   <?php if ($id === 'servers'): ?><details class="zh badh" open><summary>異常主機（伺服器預設展開）</summary><p>（替身）</p></details><?php endif; ?>
   <?php for ($i = 1; $i <= $rows; $i++): ?>
-  <form method="post" class="act" data-row-id="<?= $e("$id-$i") ?>" onsubmit="return false">
+  <div class="item"><form method="post" class="act" data-row-id="<?= $e("$id-$i") ?>" onsubmit="return false">
     <input type="hidden" name="csrf" value="x"><input type="hidden" name="act" value="<?= $e($id) ?>"><input type="hidden" name="id" value="<?= $i ?>">
     <span>第 <?= $i ?> 筆</span> <button>處理</button>
-  </form>
+  </form></div>
   <?php endfor; ?>
-</div>
+</<?= $tag ?>>
 <?php endforeach; ?>
 </main>
 <script><?= file_get_contents("$SITE/assets/ops_tabs.js") ?></script>

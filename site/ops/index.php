@@ -316,6 +316,16 @@ body.tabbed [data-tabs]:not(.tab-on){display:none}
 .sec{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
 .sec h2{margin:0;font-size:18px}
 .sec small{color:var(--muted)}
+/* 收合（zC7F3Dr- 項目 C）：區塊是 details.secbox，標題列就是 summary；沒有待處理預設收合 */
+details.secbox>summary.sec{color:inherit;font-size:inherit;margin-top:0;list-style:none;cursor:pointer}
+details.secbox>summary.sec::-webkit-details-marker{display:none}
+details.secbox>summary.sec h2::before{content:"▾ ";color:var(--muted);font-size:14px}
+details.secbox:not([open])>summary.sec h2::before{content:"▸ "}
+details.secbox:not([open])>summary.sec{margin-bottom:0}
+.nohot{color:var(--muted);font-size:13px;border:1px solid var(--edge);border-radius:999px;padding:0 8px}
+.morerow{display:none!important}
+button.showall{margin-top:8px;font:inherit;font-size:14px;padding:4px 14px;border:1px solid var(--edge);border-radius:999px;background:transparent;color:var(--teal);cursor:pointer}
+button.showall:hover{border-color:var(--teal)}
 .sec h2{white-space:nowrap}
 @media (max-width:600px){.sec{flex-direction:column;align-items:flex-start;gap:2px}}   /* 大沈 11-20 審查＋熊哥「排版不理想」：窄螢幕標題與說明上下排，標題不被擠成兩行 */
 .item{border-top:1px solid var(--edge);padding:12px 0}
@@ -355,7 +365,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;margin-top:8px}
 .empty{color:var(--muted);margin:0}
 a.hostbox{display:block;text-decoration:none;color:inherit}
 a.hostbox:hover{border-color:var(--teal)}
-a.hostbox.bad,div.hostbox.bad{border-color:color-mix(in srgb,var(--red) 55%,var(--edge))}
+a.hostbox.bad,.hostbox.bad{border-color:color-mix(in srgb,var(--red) 55%,var(--edge))}
 .hostbox .sec a{color:inherit;text-decoration:none}.hostbox .sec a:hover{color:var(--teal)}
 details.zh{margin-top:6px;border-bottom:1px dashed var(--edge);padding-bottom:6px}
 details.zh summary{cursor:pointer;list-style:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
@@ -458,10 +468,9 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
   </div>
 
   <?= ops_tabbar_html($hotN) ?>
-  <p class="empty" id="ov-empty" data-tabs="overview" hidden>目前沒有待處理的事項，其他分頁可看完整清單。</p>
 
-  <div class="box" id="planner"<?= $T('planner', 'tasks') ?>>
-    <div class="sec"><h2>📋 Planner 任務（資訊部共同事務）</h2><small><?= $pl ? '更新於 ' . h(substr($pl['updated_at'], 11, 5)) . '・每小時更新' : '尚無資料' ?>・<a href="<?= h(PLANNER_URL) ?>" target="_blank" rel="noopener">開啟 Planner</a></small></div>
+  <details class="box secbox" id="planner"<?= $T('planner', 'tasks') ?><?= ops_sec_open($hotN, 'planner') ?>>
+    <summary class="sec"><h2>📋 Planner 任務（資訊部共同事務）</h2><small><?= $pl ? '更新於 ' . h(substr($pl['updated_at'], 11, 5)) . '・每小時更新' : '尚無資料' ?>・<a href="<?= h(PLANNER_URL) ?>" target="_blank" rel="noopener">開啟 Planner</a></small><?= ops_sec_nohot($hotN, 'planner') ?></summary>
     <?php if ($pl):
       // 已按「完成」但 Planner 還沒同步的任務：數字與清單先照「已完成」呈現（熊哥 10-05：「完成按鈕要能跟卡連動」）
       $pend = array_flip($plPending);
@@ -517,7 +526,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     })();
     </script>
     <?php endif; ?>
-  </div>
+  </details>
 
   <a class="box hostbox" href="dev.php" id="devprojects" data-tabs="tasks">
     <div class="sec" style="margin:0"><h2>🧩 開發案狀態</h2><small>查看開發案狀態 →</small></div>
@@ -546,8 +555,8 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
   </a>
 
   <!-- 設備監控（Zabbix；熊哥 10-04 定名，不叫主機監控）：一張卡、左右兩欄（左主機、右防火牆），有問題的才列出來（熊哥 10-04） -->
-  <div class="box hostbox <?= $zbBad ? 'bad' : 'good' ?>" id="servers"<?= $T('servers', 'infra') ?>>
-    <div class="sec" style="margin:0"><h2><?= $zbBad ? '🔴' : '🟢' ?> 設備監控</h2><small><a href="https://mon.ccra.tw/" target="_blank" rel="noopener">Zabbix<?= $zb ? '　更新於 ' . h(date('H:i', $zb['at'])) : '' ?>　點這裡看詳情 →</a>　<a href="hostlog.php">📝 主機操作紀錄 →</a></small></div>
+  <details class="box secbox hostbox <?= $zbBad ? 'bad' : 'good' ?>" id="servers"<?= $T('servers', 'infra') ?><?= ops_sec_open($hotN, 'servers') ?>>
+    <summary class="sec" style="margin:0"><h2><?= $zbBad ? '🔴' : '🟢' ?> 設備監控</h2><small><a href="https://mon.ccra.tw/" target="_blank" rel="noopener">Zabbix<?= $zb ? '　更新於 ' . h(date('H:i', $zb['at'])) : '' ?>　點這裡看詳情 →</a>　<a href="hostlog.php">📝 主機操作紀錄 →</a></small><?= ops_sec_nohot($hotN, 'servers') ?></summary>
     <?php if (!$zb): ?><p class="err"><?= h($zbErr) ?></p>
     <?php else: ?>
     <div class="zcols">
@@ -581,10 +590,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
     <?php if ($zbSitesAt): ?><p class="meta">網站對照更新於 <?= h($zbSitesAt) ?>（各主機 IIS／nginx 設定每日自動抓取）</p><?php endif; ?>
     <?php if ($zbErr): ?><p class="meta"><?= h($zbErr) ?></p><?php endif; ?>
     <?php endif; ?>
-  </div>
+  </details>
 
-  <div class="box" id="repair"<?= $T('repair', 'apply') ?>>
-    <div class="sec"><h2>🛠️ 資訊報修</h2><small>未完成在前，越急越前面；新報修貼 Teams 報修頻道並開 Planner 任務（資訊部共同事務），指派後掛上負責人</small></div>
+  <details class="box secbox" id="repair"<?= $T('repair', 'apply') ?><?= ops_sec_open($hotN, 'repair') ?>>
+    <summary class="sec"><h2>🛠️ 資訊報修</h2><small>未完成在前，越急越前面；新報修貼 Teams 報修頻道並開 Planner 任務（資訊部共同事務），指派後掛上負責人</small><?= ops_sec_nohot($hotN, 'repair') ?></summary>
     <?php if (!$repairs): ?><p class="empty">目前沒有報修。</p><?php endif; ?>
     <?php foreach ($repairs as $r): $files = json_decode($r['files'] ?: '[]', true); ?>
       <div class="item">
@@ -615,10 +624,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
         <?php endif; ?>
       </div>
     <?php endforeach; ?>
-  </div>
+  </details>
 
-  <div class="box" id="svc"<?= $T('svc', 'apply') ?>>
-    <div class="sec"><h2>📝 資訊服務申請</h2><small>待受理的由資訊部按「受理」（受理人即負責人），做完按「完成」通知申請人</small></div>
+  <details class="box secbox" id="svc"<?= $T('svc', 'apply') ?><?= ops_sec_open($hotN, 'svc') ?>>
+    <summary class="sec"><h2>📝 資訊服務申請</h2><small>待受理的由資訊部按「受理」（受理人即負責人），做完按「完成」通知申請人</small><?= ops_sec_nohot($hotN, 'svc') ?></summary>
     <?php $SVT = svc_types(); ?>
     <form method="get" action="./#svc" class="act svcf">
       <select name="st"><option value="">全部類型</option><?php foreach ($SVT as $k => $t): ?><option value="<?= h($k) ?>"<?= $svcF['type'] === $k ? ' selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach; ?></select>
@@ -680,10 +689,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
           <td><?= $s['resp_h'] === null ? '—' : h($s['resp_h']) . ' 小時' ?></td><td><?= $s['fin_h'] === null ? '—' : h($s['fin_h']) . ' 小時' ?></td></tr><?php endforeach; ?>
       </table><?php endif; ?>
     </details>
-  </div>
+  </details>
 
-  <div class="box" id="ai"<?= $T('ai', 'apply') ?>>
-    <div class="sec"><h2>✨ AI 工具使用申請</h2><small>主任在這裡核准／不核准並留意見，結果一小時內寄給申請人</small></div>
+  <details class="box secbox" id="ai"<?= $T('ai', 'apply') ?><?= ops_sec_open($hotN, 'ai') ?>>
+    <summary class="sec"><h2>✨ AI 工具使用申請</h2><small>主任在這裡核准／不核准並留意見，結果一小時內寄給申請人</small><?= ops_sec_nohot($hotN, 'ai') ?></summary>
     <?php if (!$ai): ?><p class="empty">目前沒有申請。</p><?php endif; ?>
     <?php foreach ($ai as $r): ?>
       <div class="item">
@@ -705,10 +714,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
         <?php endif; ?>
       </div>
     <?php endforeach; ?>
-  </div>
+  </details>
 
-  <div class="box" id="shortlink"<?= $T('shortlink', 'apply') ?>>
-    <div class="sec"><h2>🔗 CCRA 縮址服務權限</h2><small>主任核准後一小時內開通（加進 M365 登入名單）並寄信通知；移除也一樣一小時內生效</small></div>
+  <details class="box secbox" id="shortlink"<?= $T('shortlink', 'apply') ?><?= ops_sec_open($hotN, 'shortlink') ?>>
+    <summary class="sec"><h2>🔗 CCRA 縮址服務權限</h2><small>主任核准後一小時內開通（加進 M365 登入名單）並寄信通知；移除也一樣一小時內生效</small><?= ops_sec_nohot($hotN, 'shortlink') ?></summary>
     <?php if (!$slApply): ?><p class="empty">目前沒有申請。</p><?php endif; ?>
     <?php foreach ($slApply as $r): ?>
       <div class="item">
@@ -740,10 +749,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
         </form>
       <?php endforeach; ?>
     </details>
-  </div>
+  </details>
 
-  <div class="box" id="cafe"<?= $T('cafe', 'apply') ?>>
-    <div class="sec"><h2>☕ 咖啡廳加入申請</h2><small>在 Teams 加入頻道後自動變成「已加入」；不同意就婉拒並寫理由</small></div>
+  <details class="box secbox" id="cafe"<?= $T('cafe', 'apply') ?><?= ops_sec_open($hotN, 'cafe') ?>>
+    <summary class="sec"><h2>☕ 咖啡廳加入申請</h2><small>在 Teams 加入頻道後自動變成「已加入」；不同意就婉拒並寫理由</small><?= ops_sec_nohot($hotN, 'cafe') ?></summary>
     <?php if (!$cafe): ?><p class="empty">目前沒有申請。</p><?php endif; ?>
     <?php foreach ($cafe as $r): $in = in_array(strtolower($r['email']), $members, true); ?>
       <div class="item"><div class="row"><span class="tag <?= $in ? 'done' : 'new' ?>"><?= $in ? '已加入' : '待加入' ?></span><span class="ttl"><?= h($r['name']) ?></span><span class="meta" style="margin:0">（<?= h($r['dept']) ?>）<?= h($r['email']) ?>｜<?= h(ago($r['created_at'])) ?></span></div>
@@ -758,10 +767,10 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
         </form>
       <?php endif; ?></div>
     <?php endforeach; ?>
-  </div>
+  </details>
 
-  <div class="box" id="meet"<?= $T('meet', 'apply') ?>>
-    <div class="sec"><h2>📅 與資訊部主任有約</h2><small>今天起的預約；主任可確認（附一句話）或取消／請改期（撤回邀請並附理由）</small></div>
+  <details class="box secbox" id="meet"<?= $T('meet', 'apply') ?><?= ops_sec_open($hotN, 'meet') ?>>
+    <summary class="sec"><h2>📅 與資訊部主任有約</h2><small>今天起的預約；主任可確認（附一句話）或取消／請改期（撤回邀請並附理由）</small><?= ops_sec_nohot($hotN, 'meet') ?></summary>
     <?php if (!$meets): ?><p class="empty">目前沒有預約。</p><?php endif; ?>
     <?php foreach ($meets as $r): $s = strtotime($r['start']); ?>
       <div class="item"><div class="row"><span class="no"><?= h(date('n/j', $s)) ?>（<?= $wd[(int)date('w', $s)] ?>）<?= h(date('H:i', $s)) ?></span><span class="ttl"><?= h($r['name']) ?></span><span class="meta" style="margin:0"><?= h($r['topic']) ?>｜<?= h($r['mode']) ?></span></div>
@@ -776,7 +785,7 @@ table.srv a{color:var(--ink);font-weight:800;text-decoration:none} table.srv a:h
         </form>
       <?php endif; ?></div>
     <?php endforeach; ?>
-  </div>
+  </details>
 
   <section class="live" id="live" data-full aria-label="誰在線上與彈幕" hidden></section>
 </main>
